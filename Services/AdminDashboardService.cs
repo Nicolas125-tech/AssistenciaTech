@@ -1,7 +1,8 @@
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
+using AssistenciaTech.Extensions;
 using AssistenciaTech.Models;
 using Microsoft.EntityFrameworkCore;
-using AssistenciaTech.Extensions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,6 +27,7 @@ namespace AssistenciaTech.Services
     public interface IAdminDashboardService
     {
         Task<DashboardDto> GetDashboardDataAsync(string searchString, string statusFilter, int page = 1, int pageSize = 50);
+        Task InvalidarCacheAsync();
     }
 
     public class StatusGroupDto
@@ -50,6 +52,12 @@ namespace AssistenciaTech.Services
             _context = context;
             _estoqueEngine = estoqueEngine;
             _cache = cache;
+        }
+
+        public async Task InvalidarCacheAsync()
+        {
+            await _cache.RemoveAsync(CacheKeyStatusGroup);
+            await _cache.RemoveAsync(CacheKeyTotalOrdens);
         }
 
         public async Task<DashboardDto> GetDashboardDataAsync(string searchString, string statusFilter, int page = 1, int pageSize = 50)
@@ -94,7 +102,8 @@ namespace AssistenciaTech.Services
 
             if (!string.IsNullOrEmpty(statusFilter))
             {
-                query = query.Where(o => o.Status == statusFilter);
+                var statusEquivalentes = OrdemServicoStateMachine.ObterAliasesDoEstagio(statusFilter);
+                query = query.Where(o => statusEquivalentes.Contains(o.Status));
             }
 
             return query;
@@ -169,37 +178,41 @@ namespace AssistenciaTech.Services
             int equipamentosProntos = 0;
             decimal faturamentoPrevisto = 0;
 
-            var count = statusGroupDb?.Count ?? 0;
-            var chartLabels = new List<string>(count);
-            var chartData = new List<int>(count);
+            var contagemPorEstagio = new Dictionary<string, int>(StringComparer.Ordinal);
 
             if (statusGroupDb != null)
             {
                 foreach (var g in statusGroupDb)
                 {
-                    switch (g.Status)
+                    var estagio = OrdemServicoStateMachine.ObterEstagio(g.Status);
+
+                    switch (estagio.Categoria)
                     {
-                        case WorkflowStatus.Concluido:
+                        case CategoriaWorkflowOrdemServico.Aberta:
+                            totalAbertas += g.Count;
+                            faturamentoPrevisto += g.TotalValor;
+                            break;
+                        case CategoriaWorkflowOrdemServico.Pronta:
                             equipamentosProntos += g.Count;
                             faturamentoPrevisto += g.TotalValor;
                             break;
-                        case WorkflowStatus.Entregue:
-                            break;
-                        case "Cancelado":
-                            totalAbertas += g.Count;
-                            break;
-                        default:
-                            totalAbertas += g.Count;
-                            faturamentoPrevisto += g.TotalValor;
+                        case CategoriaWorkflowOrdemServico.Entregue:
+                        case CategoriaWorkflowOrdemServico.Cancelada:
                             break;
                     }
 
-                    chartLabels.Add(g.Status!);
-                    chartData.Add(g.Count);
+                    if (contagemPorEstagio.TryGetValue(estagio.Chave, out var acumulado))
+                    {
+                        contagemPorEstagio[estagio.Chave] = acumulado + g.Count;
+                    }
+                    else
+                    {
+                        contagemPorEstagio[estagio.Chave] = g.Count;
+                    }
                 }
             }
 
-            return (chartLabels, chartData, totalAbertas, equipamentosProntos, faturamentoPrevisto);
+            return (contagemPorEstagio.Keys.ToList(), contagemPorEstagio.Values.ToList(), totalAbertas, equipamentosProntos, faturamentoPrevisto);
         }
     }
 }

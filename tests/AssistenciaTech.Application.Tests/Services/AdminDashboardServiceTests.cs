@@ -3,10 +3,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
+using AssistenciaTech.Extensions;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 using Xunit;
 
 namespace AssistenciaTech.Application.Tests.Services
@@ -33,29 +36,29 @@ namespace AssistenciaTech.Application.Tests.Services
                 new OrdemServico
                 {
                     Id = 1, ClienteId = 1, Equipamento = "Notebook Dell", ProblemaRelatado = "Não liga",
-                    Status = WorkflowStatus.Recebido, ValorOrcamento = 100m, DataEntrada = DateTime.UtcNow.AddDays(-5)
+                    Status = OrdemServicoStateMachine.Recebido, ValorOrcamento = 100m, DataEntrada = DateTime.UtcNow.AddDays(-5)
                 },
                 new OrdemServico
                 {
                     Id = 2, ClienteId = 2, Equipamento = "PC Gamer", ProblemaRelatado = "Lento",
-                    Status = WorkflowStatus.EmAnalise, ValorOrcamento = 200m, DataEntrada = DateTime.UtcNow.AddDays(-4)
+                    Status = OrdemServicoStateMachine.EmAnalise, ValorOrcamento = 200m, DataEntrada = DateTime.UtcNow.AddDays(-4)
                 },
                 new OrdemServico
                 {
                     Id = 3, ClienteId = 1, Equipamento = "MacBook Pro", ProblemaRelatado = "Teclado ruim",
-                    Status = WorkflowStatus.Concluido, ValorOrcamento = 500m, DataEntrada = DateTime.UtcNow.AddDays(-3),
+                    Status = OrdemServicoStateMachine.Concluido, ValorOrcamento = 500m, DataEntrada = DateTime.UtcNow.AddDays(-3),
                     DataConclusao = DateTime.UtcNow.AddDays(-1)
                 },
                 new OrdemServico
                 {
                     Id = 4, ClienteId = 2, Equipamento = "Monitor LG", ProblemaRelatado = "Sem imagem",
-                    Status = WorkflowStatus.Entregue, ValorOrcamento = 300m, DataEntrada = DateTime.UtcNow.AddDays(-10),
+                    Status = OrdemServicoStateMachine.Entregue, ValorOrcamento = 300m, DataEntrada = DateTime.UtcNow.AddDays(-10),
                     DataConclusao = DateTime.UtcNow.AddDays(-5), DataEntregaCliente = DateTime.UtcNow.AddDays(-2)
                 },
                 new OrdemServico
                 {
                     Id = 5, ClienteId = 1, Equipamento = "Impressora HP", ProblemaRelatado = "Não imprime",
-                    Status = "Cancelado", ValorOrcamento = 150m, DataEntrada = DateTime.UtcNow.AddDays(-2)
+                    Status = OrdemServicoStateMachine.Cancelado, ValorOrcamento = 150m, DataEntrada = DateTime.UtcNow.AddDays(-2)
                 }
             };
 
@@ -69,7 +72,7 @@ namespace AssistenciaTech.Application.Tests.Services
             // Arrange
             using var context = GetDbContext();
             await SeedDataAsync(context);
-            var service = new AdminDashboardService(context, Moq.Mock.Of<AssistenciaTech.Services.IEstoqueEngine>(), Moq.Mock.Of<AssistenciaTech.Extensions.IResilientCacheService>());
+            var service = new AdminDashboardService(context, Mock.Of<IEstoqueEngine>(), Mock.Of<IResilientCacheService>());
 
             // Act
             var result = await service.GetDashboardDataAsync(string.Empty, string.Empty);
@@ -82,19 +85,23 @@ namespace AssistenciaTech.Application.Tests.Services
             result.Ordens.First().Id.Should().Be(5); // Newest
             result.Ordens.Last().Id.Should().Be(4); // Oldest
 
-            result.ChartLabels.Should().BeEquivalentTo(new[] { WorkflowStatus.Recebido, WorkflowStatus.EmAnalise, WorkflowStatus.Concluido, WorkflowStatus.Entregue, "Cancelado" });
+            result.ChartLabels.Should().BeEquivalentTo(new[]
+            {
+                OrdemServicoStateMachine.Recebido,
+                OrdemServicoStateMachine.EmAnalise,
+                OrdemServicoStateMachine.Concluido,
+                OrdemServicoStateMachine.Entregue,
+                OrdemServicoStateMachine.Cancelado
+            });
             result.ChartData.Should().BeEquivalentTo(new[] { 1, 1, 1, 1, 1 });
 
-            // TotalAbertas: status != Concluido && status != Entregue
-            // Abertas: Recebido (1), EmAnalise (1), Cancelado (1) -> 3
-            result.TotalAbertas.Should().Be(3);
+            // TotalAbertas: apenas categoria Aberta (Recebido + EmAnalise -> 2; Cancelado nao conta como aberta)
+            result.TotalAbertas.Should().Be(2);
 
-            // EquipamentosProntos: status == Concluido
-            // Prontos: Concluido (1) -> 1
+            // EquipamentosProntos: categoria Pronta (Concluido -> 1)
             result.EquipamentosProntos.Should().Be(1);
 
-            // FaturamentoPrevisto: status != Entregue && status != Cancelado
-            // Recebido (100) + EmAnalise (200) + Concluido (500) -> 800
+            // FaturamentoPrevisto: categorias Aberta + Pronta (100 + 200 + 500 -> 800)
             result.FaturamentoPrevisto.Should().Be(800m);
         }
 
@@ -104,14 +111,14 @@ namespace AssistenciaTech.Application.Tests.Services
             // Arrange
             using var context = GetDbContext();
             await SeedDataAsync(context);
-            var service = new AdminDashboardService(context, Moq.Mock.Of<AssistenciaTech.Services.IEstoqueEngine>(), Moq.Mock.Of<AssistenciaTech.Extensions.IResilientCacheService>());
+            var service = new AdminDashboardService(context, Mock.Of<IEstoqueEngine>(), Mock.Of<IResilientCacheService>());
 
             // Act 1: Search by Client Name ("Maria")
             var result1 = await service.GetDashboardDataAsync("Maria", string.Empty);
 
             // Assert 1
             result1.Ordens.Should().HaveCount(2);
-            result1.Ordens.All(o => o.Cliente.Nome == "Maria Santos").Should().BeTrue();
+            result1.Ordens.All(o => o.Cliente!.Nome == "Maria Santos").Should().BeTrue();
             result1.TotalAbertas.Should().Be(1); // EmAnalise
             result1.FaturamentoPrevisto.Should().Be(200m); // EmAnalise
 
@@ -136,21 +143,69 @@ namespace AssistenciaTech.Application.Tests.Services
             // Arrange
             using var context = GetDbContext();
             await SeedDataAsync(context);
-            var service = new AdminDashboardService(context, Moq.Mock.Of<AssistenciaTech.Services.IEstoqueEngine>(), Moq.Mock.Of<AssistenciaTech.Extensions.IResilientCacheService>());
+            var service = new AdminDashboardService(context, Mock.Of<IEstoqueEngine>(), Mock.Of<IResilientCacheService>());
 
             // Act
-            var result = await service.GetDashboardDataAsync(string.Empty, WorkflowStatus.Concluido);
+            var result = await service.GetDashboardDataAsync(string.Empty, OrdemServicoStateMachine.Concluido);
 
             // Assert
             result.Ordens.Should().HaveCount(1);
-            result.Ordens.First().Status.Should().Be(WorkflowStatus.Concluido);
+            result.Ordens.First().Status.Should().Be(OrdemServicoStateMachine.Concluido);
 
             result.TotalAbertas.Should().Be(0); // Only Concluido, so 0 Abertas
             result.EquipamentosProntos.Should().Be(1);
             result.FaturamentoPrevisto.Should().Be(500m);
 
-            result.ChartLabels.Should().BeEquivalentTo(new[] { WorkflowStatus.Concluido });
+            result.ChartLabels.Should().BeEquivalentTo(new[] { OrdemServicoStateMachine.Concluido });
             result.ChartData.Should().BeEquivalentTo(new[] { 1 });
+        }
+
+        [Fact]
+        public async Task GetDashboardDataAsync_ComAliasesLegados_NormalizaMetricasGraficoEFiltro()
+        {
+            using var context = GetDbContext();
+            var cliente = new Cliente { Id = 10, Nome = "Cliente Legado", Cpf = "99999999999", Telefone = "43999999999" };
+            context.Clientes.Add(cliente);
+            context.OrdensServico.AddRange(
+                new OrdemServico { Id = 101, ClienteId = 10, Equipamento = "Eq1", ProblemaRelatado = "P1", Status = "Aguardando Aprovação", ValorOrcamento = 150m, DataEntrada = DateTime.UtcNow.AddDays(-3) },
+                new OrdemServico { Id = 102, ClienteId = 10, Equipamento = "Eq2", ProblemaRelatado = "P2", Status = OrdemServicoStateMachine.ProntoParaRetirada, ValorOrcamento = 400m, DataEntrada = DateTime.UtcNow.AddDays(-2) },
+                new OrdemServico { Id = 103, ClienteId = 10, Equipamento = "Eq3", ProblemaRelatado = "P3", Status = OrdemServicoStateMachine.Concluido, ValorOrcamento = 250m, DataEntrada = DateTime.UtcNow.AddDays(-1) },
+                new OrdemServico { Id = 104, ClienteId = 10, Equipamento = "Eq4", ProblemaRelatado = "P4", Status = OrdemServicoStateMachine.EntregueCurto, ValorOrcamento = 900m, DataEntrada = DateTime.UtcNow }
+            );
+            await context.SaveChangesAsync();
+
+            var service = new AdminDashboardService(context, Mock.Of<IEstoqueEngine>(), Mock.Of<IResilientCacheService>());
+
+            var full = await service.GetDashboardDataAsync(string.Empty, string.Empty);
+
+            full.TotalAbertas.Should().Be(1); // apenas Aguardando Aprovação
+            full.EquipamentosProntos.Should().Be(2); // Pronto para Retirada + Concluído
+            full.FaturamentoPrevisto.Should().Be(800m); // 150 + 400 + 250 (Entregue excluído)
+            full.ChartLabels.Should().BeEquivalentTo(new[]
+            {
+                OrdemServicoStateMachine.AguardandoAprovacao,
+                OrdemServicoStateMachine.Concluido,
+                OrdemServicoStateMachine.Entregue
+            });
+
+            var idxConcluido = full.ChartLabels.IndexOf(OrdemServicoStateMachine.Concluido);
+            full.ChartData[idxConcluido].Should().Be(2);
+
+            var filtroConcluido = await service.GetDashboardDataAsync(string.Empty, OrdemServicoStateMachine.Concluido);
+            filtroConcluido.Ordens.Select(o => o.Id).Should().BeEquivalentTo(new[] { 102, 103 });
+        }
+
+        [Fact]
+        public async Task InvalidarCacheAsync_RemoveChavesDeAgregacaoDoDashboard()
+        {
+            using var context = GetDbContext();
+            var cacheMock = new Mock<IResilientCacheService>();
+            var service = new AdminDashboardService(context, Mock.Of<IEstoqueEngine>(), cacheMock.Object);
+
+            await service.InvalidarCacheAsync();
+
+            cacheMock.Verify(c => c.RemoveAsync("AdminDashboard_StatusGroup"), Times.Once);
+            cacheMock.Verify(c => c.RemoveAsync("AdminDashboard_TotalOrdens"), Times.Once);
         }
     }
 }

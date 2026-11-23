@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
 using FluentAssertions;
@@ -36,7 +37,7 @@ namespace AssistenciaTech.Application.Tests.Services
                     ClienteId = 1,
                     Equipamento = $"Equipamento {i}",
                     ProblemaRelatado = "Problema teste",
-                    Status = WorkflowStatus.Recebido,
+                    Status = OrdemServicoStateMachine.Recebido,
                     ValorOrcamento = 100m,
                     DataEntrada = DateTime.UtcNow.AddMinutes(-i)
                 });
