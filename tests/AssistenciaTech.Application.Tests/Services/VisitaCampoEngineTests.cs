@@ -4,6 +4,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.DTOs;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
@@ -130,7 +131,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var dbName = Guid.NewGuid().ToString();
             using var context = GetDbContext(dbName);
 
-            var os = new OrdemServico { Id = 100, TecnicoId = 5, Status = WorkflowStatus.EmReparo, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 100, TecnicoId = 5, Status = OrdemServicoStateMachine.EmReparo, DataEntrada = DateTime.UtcNow };
             context.OrdensServico.Add(os);
             await context.SaveChangesAsync();
 
@@ -185,7 +186,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var dbName = Guid.NewGuid().ToString();
             using var context = GetDbContext(dbName);
 
-            var os = new OrdemServico { Id = 100, TecnicoId = 5, Status = WorkflowStatus.EmReparo, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 100, TecnicoId = 5, Status = OrdemServicoStateMachine.EmReparo, DataEntrada = DateTime.UtcNow };
             context.OrdensServico.Add(os);
             await context.SaveChangesAsync();
 
@@ -209,7 +210,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var dbName = Guid.NewGuid().ToString();
             using var context = GetDbContext(dbName);
 
-            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = WorkflowStatus.EmReparo, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = OrdemServicoStateMachine.EmReparo, DataEntrada = DateTime.UtcNow };
             var visita = new VisitaCampo { Id = 10, OrdemServicoId = 200, TecnicoId = 7, CheckIn = DateTime.UtcNow.AddHours(-1) };
             context.OrdensServico.Add(os);
             context.VisitasCampo.Add(visita);
@@ -217,7 +218,7 @@ namespace AssistenciaTech.Application.Tests.Services
 
             var config = GetConfiguration();
             var lifecycleMock = new Mock<IOrdemServicoLifecycle>();
-            lifecycleMock.Setup(l => l.AvancarStatusAsync(200, WorkflowStatus.Concluido, "Reparo finalizado com sucesso.", "Carlos"))
+            lifecycleMock.Setup(l => l.AvancarStatusAsync(200, OrdemServicoStateMachine.Concluido, "Reparo finalizado com sucesso.", "Carlos"))
                 .ReturnsAsync(OrdemServicoResult.Ok(os));
 
             var loggerMock = new Mock<ILogger<VisitaCampoEngine>>();
@@ -235,7 +236,7 @@ namespace AssistenciaTech.Application.Tests.Services
             visitaAtualizada!.CheckOut.Should().NotBeNull();
             visitaAtualizada.AssinaturaClienteBase64.Should().Be("data:image/png;base64,iVBORw...");
 
-            lifecycleMock.Verify(l => l.AvancarStatusAsync(200, WorkflowStatus.Concluido, "Reparo finalizado com sucesso.", "Carlos"), Times.Once);
+            lifecycleMock.Verify(l => l.AvancarStatusAsync(200, OrdemServicoStateMachine.Concluido, "Reparo finalizado com sucesso.", "Carlos"), Times.Once);
         }
 
         [Fact]
@@ -265,7 +266,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var dbName = Guid.NewGuid().ToString();
             using var context = GetDbContext(dbName);
 
-            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = WorkflowStatus.Concluido, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = OrdemServicoStateMachine.Concluido, DataEntrada = DateTime.UtcNow };
             var visita = new VisitaCampo { Id = 10, OrdemServicoId = 200, TecnicoId = 7, CheckIn = DateTime.UtcNow.AddHours(-2), CheckOut = DateTime.UtcNow.AddHours(-1) };
             context.OrdensServico.Add(os);
             context.VisitasCampo.Add(visita);
@@ -292,7 +293,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var dbName = Guid.NewGuid().ToString();
             using var context = GetDbContext(dbName);
 
-            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = WorkflowStatus.EmReparo, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = OrdemServicoStateMachine.EmReparo, DataEntrada = DateTime.UtcNow };
             var visita = new VisitaCampo { Id = 10, OrdemServicoId = 200, TecnicoId = 7, CheckIn = DateTime.UtcNow.AddHours(-1) };
             context.OrdensServico.Add(os);
             context.VisitasCampo.Add(visita);
@@ -318,7 +319,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var dbName = Guid.NewGuid().ToString();
             using var context = GetDbContext(dbName);
 
-            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = WorkflowStatus.EmReparo, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 200, TecnicoId = 7, Status = OrdemServicoStateMachine.EmReparo, DataEntrada = DateTime.UtcNow };
             var visita = new VisitaCampo { Id = 10, OrdemServicoId = 200, TecnicoId = 7, CheckIn = DateTime.UtcNow.AddHours(-1) };
             context.OrdensServico.Add(os);
             context.VisitasCampo.Add(visita);
@@ -326,7 +327,7 @@ namespace AssistenciaTech.Application.Tests.Services
 
             var config = GetConfiguration();
             var lifecycleMock = new Mock<IOrdemServicoLifecycle>();
-            lifecycleMock.Setup(l => l.AvancarStatusAsync(200, WorkflowStatus.Concluido, "laudo", "Carlos"))
+            lifecycleMock.Setup(l => l.AvancarStatusAsync(200, OrdemServicoStateMachine.Concluido, "laudo", "Carlos"))
                 .ReturnsAsync(OrdemServicoResult.Falha("Transição de status inválida ou estoque insuficiente."));
 
             var loggerMock = new Mock<ILogger<VisitaCampoEngine>>();

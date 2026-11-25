@@ -1,3 +1,4 @@
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -12,7 +13,7 @@ namespace AssistenciaTech.Data.Configurations
 
             builder.Property(o => o.Equipamento).IsRequired();
             builder.Property(o => o.ProblemaRelatado).IsRequired();
-            builder.Property(o => o.Status).IsRequired().HasDefaultValue(WorkflowStatus.Recebido);
+            builder.Property(o => o.Status).IsRequired().HasDefaultValue(OrdemServicoStateMachine.Recebido);
 
             builder.Property(o => o.CustoPecas).HasColumnType("decimal(18,2)");
             builder.Property(o => o.CustoMaoDeObra).HasColumnType("decimal(18,2)");

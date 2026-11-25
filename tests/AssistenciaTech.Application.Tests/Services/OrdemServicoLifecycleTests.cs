@@ -5,6 +5,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.DTOs;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
@@ -23,6 +24,7 @@ namespace AssistenciaTech.Application.Tests.Services
         private readonly Mock<IEstoqueEngine> _estoqueMock;
         private readonly Mock<INotificationService> _notificationMock;
         private readonly Mock<IEvidenciaStorage> _evidenciaStorageMock;
+        private readonly Mock<IAdminDashboardService> _dashboardServiceMock;
         private readonly Mock<ILogger<OrdemServicoLifecycle>> _loggerMock;
         private readonly OrdemServicoLifecycle _lifecycle;
 
@@ -38,6 +40,7 @@ namespace AssistenciaTech.Application.Tests.Services
             _estoqueMock.Setup(e => e.RestaurarEstoqueAsync(It.IsAny<int>())).ReturnsAsync(EstoqueResult.Ok());
             _notificationMock = new Mock<INotificationService>();
             _evidenciaStorageMock = new Mock<IEvidenciaStorage>();
+            _dashboardServiceMock = new Mock<IAdminDashboardService>();
             _loggerMock = new Mock<ILogger<OrdemServicoLifecycle>>();
 
             _lifecycle = new OrdemServicoLifecycle(
@@ -45,6 +48,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 _estoqueMock.Object,
                 _notificationMock.Object,
                 _evidenciaStorageMock.Object,
+                _dashboardServiceMock.Object,
                 _loggerMock.Object
             );
         }
@@ -70,7 +74,7 @@ namespace AssistenciaTech.Application.Tests.Services
 
             result.Sucesso.Should().BeTrue();
             result.Ordem.Should().NotBeNull();
-            result.Ordem!.Status.Should().Be(WorkflowStatus.Recebido);
+            result.Ordem!.Status.Should().Be(OrdemServicoStateMachine.Recebido);
             result.Ordem.ValorOrcamento.Should().Be(300m);
 
             var saved = await _context.OrdensServico.FindAsync(result.Ordem.Id);
@@ -88,7 +92,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 Cliente = cliente,
                 Equipamento = "MacBook Pro",
                 ProblemaRelatado = "Bateria estufada",
-                Status = WorkflowStatus.EmReparo,
+                Status = OrdemServicoStateMachine.EmReparo,
                 DataEntrada = DateTime.UtcNow.AddDays(-2)
             };
             _context.Clientes.Add(cliente);
@@ -101,18 +105,18 @@ namespace AssistenciaTech.Application.Tests.Services
                 ClienteId = 20,
                 Equipamento = "MacBook Pro",
                 ProblemaRelatado = "Bateria estufada",
-                Status = WorkflowStatus.Concluido,
+                Status = OrdemServicoStateMachine.Concluido,
                 LaudoTecnico = "Bateria trocada e calibrada"
             };
 
             var result = await _lifecycle.AtualizarOrdemAsync(101, update);
 
             result.Sucesso.Should().BeTrue();
-            os.Status.Should().Be(WorkflowStatus.Concluido);
+            os.Status.Should().Be(OrdemServicoStateMachine.Concluido);
             os.DataConclusao.Should().NotBeNull();
 
             _estoqueMock.Verify(e => e.DeduzirEstoqueAsync(101), Times.Once);
-            _notificationMock.Verify(n => n.EnviarNotificacaoStatusAsync(cliente, os, WorkflowStatus.EmReparo), Times.Once);
+            _notificationMock.Verify(n => n.EnviarNotificacaoStatusAsync(cliente, os, OrdemServicoStateMachine.EmReparo), Times.Once);
         }
 
         [Fact]
@@ -126,7 +130,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 Cliente = cliente,
                 Equipamento = "PC Gamer",
                 ProblemaRelatado = "Artefatos de vídeo",
-                Status = WorkflowStatus.Concluido,
+                Status = OrdemServicoStateMachine.Concluido,
                 DataEntrada = DateTime.UtcNow.AddDays(-3),
                 DataConclusao = DateTime.UtcNow.AddHours(-1)
             };
@@ -140,13 +144,13 @@ namespace AssistenciaTech.Application.Tests.Services
                 ClienteId = 30,
                 Equipamento = "PC Gamer",
                 ProblemaRelatado = "Artefatos de vídeo",
-                Status = WorkflowStatus.EmReparo
+                Status = OrdemServicoStateMachine.EmReparo
             };
 
             var result = await _lifecycle.AtualizarOrdemAsync(102, update);
 
             result.Sucesso.Should().BeTrue();
-            os.Status.Should().Be(WorkflowStatus.EmReparo);
+            os.Status.Should().Be(OrdemServicoStateMachine.EmReparo);
             os.DataConclusao.Should().BeNull();
 
             _estoqueMock.Verify(e => e.RestaurarEstoqueAsync(102), Times.Once);
@@ -164,7 +168,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 Cliente = cliente,
                 Equipamento = "Servidor Dell",
                 ProblemaRelatado = "Fonte queimada",
-                Status = WorkflowStatus.Concluido,
+                Status = OrdemServicoStateMachine.Concluido,
                 EquipamentoBackupId = 5,
                 DataConclusao = DateTime.UtcNow
             };
@@ -179,7 +183,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 ClienteId = 40,
                 Equipamento = "Servidor Dell",
                 ProblemaRelatado = "Fonte queimada",
-                Status = WorkflowStatus.Entregue,
+                Status = OrdemServicoStateMachine.Entregue,
                 EquipamentoBackupId = 5
             };
 
@@ -187,7 +191,7 @@ namespace AssistenciaTech.Application.Tests.Services
 
             result.Sucesso.Should().BeFalse();
             result.Erros.Should().NotBeEmpty();
-            os.Status.Should().Be(WorkflowStatus.Concluido);
+            os.Status.Should().Be(OrdemServicoStateMachine.Concluido);
             os.DataEntregaCliente.Should().BeNull();
         }
 
@@ -204,7 +208,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 Cliente = cliente,
                 Equipamento = "Lenovo ThinkPad",
                 ProblemaRelatado = "Teclado falhando",
-                Status = WorkflowStatus.EmAnalise,
+                Status = OrdemServicoStateMachine.EmAnalise,
                 EquipamentoBackupId = 1
             };
             _context.Clientes.Add(cliente);
@@ -218,7 +222,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 ClienteId = 1,
                 Equipamento = "Lenovo ThinkPad",
                 ProblemaRelatado = "Teclado falhando",
-                Status = WorkflowStatus.EmAnalise,
+                Status = OrdemServicoStateMachine.EmAnalise,
                 EquipamentoBackupId = 2
             };
 
@@ -240,19 +244,19 @@ namespace AssistenciaTech.Application.Tests.Services
                 Cliente = cliente,
                 Equipamento = "Impressora HP Laser",
                 ProblemaRelatado = "Atolamento de papel",
-                Status = WorkflowStatus.EmReparo
+                Status = OrdemServicoStateMachine.EmReparo
             };
             _context.Clientes.Add(cliente);
             _context.OrdensServico.Add(os);
             await _context.SaveChangesAsync();
 
-            var result = await _lifecycle.AvancarStatusAsync(105, WorkflowStatus.Concluido, "Mecanismo tracionador limpo", "tecnico_mobile");
+            var result = await _lifecycle.AvancarStatusAsync(105, OrdemServicoStateMachine.Concluido, "Mecanismo tracionador limpo", "tecnico_mobile");
 
             result.Sucesso.Should().BeTrue();
-            os.Status.Should().Be(WorkflowStatus.Concluido);
+            os.Status.Should().Be(OrdemServicoStateMachine.Concluido);
             os.LaudoTecnico.Should().Be("Mecanismo tracionador limpo");
             _estoqueMock.Verify(e => e.DeduzirEstoqueAsync(105), Times.Once);
-            _notificationMock.Verify(n => n.EnviarNotificacaoStatusAsync(cliente, os, WorkflowStatus.EmReparo), Times.Once);
+            _notificationMock.Verify(n => n.EnviarNotificacaoStatusAsync(cliente, os, OrdemServicoStateMachine.EmReparo), Times.Once);
         }
 
         [Fact]
@@ -266,7 +270,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 Cliente = cliente,
                 Equipamento = "Tablet Samsung",
                 ProblemaRelatado = "Touch quebrado",
-                Status = WorkflowStatus.EmReparo
+                Status = OrdemServicoStateMachine.EmReparo
             };
             _context.Clientes.Add(cliente);
             _context.OrdensServico.Add(os);
@@ -281,13 +285,13 @@ namespace AssistenciaTech.Application.Tests.Services
                 ClienteId = 60,
                 Equipamento = "Tablet Samsung",
                 ProblemaRelatado = "Touch quebrado",
-                Status = WorkflowStatus.Concluido
+                Status = OrdemServicoStateMachine.Concluido
             };
 
             var result = await _lifecycle.AtualizarOrdemAsync(106, update);
 
             result.Sucesso.Should().BeTrue();
-            os.Status.Should().Be(WorkflowStatus.Concluido);
+            os.Status.Should().Be(OrdemServicoStateMachine.Concluido);
         }
 
         [Fact]
@@ -301,7 +305,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 Cliente = cliente,
                 Equipamento = "Dell XPS",
                 ProblemaRelatado = "Tela piscando",
-                Status = WorkflowStatus.EmReparo
+                Status = OrdemServicoStateMachine.EmReparo
             };
             _context.Clientes.Add(cliente);
             _context.OrdensServico.Add(os);
@@ -320,7 +324,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 ClienteId = 70,
                 Equipamento = "Dell XPS",
                 ProblemaRelatado = "Tela piscando",
-                Status = WorkflowStatus.EmReparo
+                Status = OrdemServicoStateMachine.EmReparo
             };
 
             var result = await _lifecycle.AtualizarOrdemAsync(107, update, fotos);
@@ -339,7 +343,7 @@ namespace AssistenciaTech.Application.Tests.Services
             using (var seed = new AppDbContext(dbOptions))
             {
                 seed.Clientes.Add(new Cliente { Id = 71, Nome = "Marina", Cpf = "00011122233", Telefone = "43922222222" });
-                seed.OrdensServico.Add(new OrdemServico { Id = 108, ClienteId = 71, Equipamento = "iPad", ProblemaRelatado = "Sem som", Status = WorkflowStatus.EmReparo });
+                seed.OrdensServico.Add(new OrdemServico { Id = 108, ClienteId = 71, Equipamento = "iPad", ProblemaRelatado = "Sem som", Status = OrdemServicoStateMachine.EmReparo });
                 await seed.SaveChangesAsync();
             }
 
@@ -355,9 +359,10 @@ namespace AssistenciaTech.Application.Tests.Services
                 _estoqueMock.Object,
                 _notificationMock.Object,
                 storageMock.Object,
+                _dashboardServiceMock.Object,
                 _loggerMock.Object);
 
-            var update = new OrdemServico { Id = 108, ClienteId = 71, Equipamento = "iPad", ProblemaRelatado = "Sem som", Status = WorkflowStatus.EmReparo };
+            var update = new OrdemServico { Id = 108, ClienteId = 71, Equipamento = "iPad", ProblemaRelatado = "Sem som", Status = OrdemServicoStateMachine.EmReparo };
 
             Func<Task> act = () => lifecycle.AtualizarOrdemAsync(108, update, new FormFileCollection { fileMock });
 
@@ -450,7 +455,7 @@ namespace AssistenciaTech.Application.Tests.Services
                     ClienteId = 82,
                     Equipamento = $"Equip {i}",
                     ProblemaRelatado = "Teste",
-                    Status = WorkflowStatus.Recebido,
+                    Status = OrdemServicoStateMachine.Recebido,
                     ValorOrcamento = 50m + i,
                     DataEntrada = new DateTime(2026, 1, 10)
                 });
@@ -546,7 +551,7 @@ namespace AssistenciaTech.Application.Tests.Services
                 ClienteId = 999,
                 Equipamento = "Sem Cliente",
                 ProblemaRelatado = "Teste",
-                Status = WorkflowStatus.Recebido,
+                Status = OrdemServicoStateMachine.Recebido,
                 ValorOrcamento = 75m,
                 DataEntrada = new DateTime(2026, 2, 1)
             });
@@ -556,6 +561,78 @@ namespace AssistenciaTech.Application.Tests.Services
             await _lifecycle.ExportarOrdensCsvAsync(msComNulo);
             var csvComNulo = Encoding.UTF8.GetString(msComNulo.ToArray());
             csvComNulo.Should().Contain("400,\"\",\"Sem Cliente\",01/02/2026,Recebido,75");
+        }
+
+        [Fact]
+        public async Task AvancarStatusAsync_QuandoTransicaoInvalidaOuTerminal_BloqueiaSemAlterarEstoqueOuCache()
+        {
+            var cliente = new Cliente { Id = 90, Nome = "Patricia", Cpf = "11100099988", Telefone = "43900009999" };
+            var osRecebida = new OrdemServico { Id = 501, ClienteId = 90, Cliente = cliente, Equipamento = "Notebook", ProblemaRelatado = "Tela", Status = OrdemServicoStateMachine.Recebido };
+            var osCancelada = new OrdemServico { Id = 502, ClienteId = 90, Cliente = cliente, Equipamento = "Monitor", ProblemaRelatado = "Fonte", Status = OrdemServicoStateMachine.Cancelado };
+
+            _context.Clientes.Add(cliente);
+            _context.OrdensServico.AddRange(osRecebida, osCancelada);
+            await _context.SaveChangesAsync();
+
+            var saltoInvalido = await _lifecycle.AvancarStatusAsync(501, OrdemServicoStateMachine.Entregue);
+            saltoInvalido.Sucesso.Should().BeFalse();
+            osRecebida.Status.Should().Be(OrdemServicoStateMachine.Recebido);
+
+            var reaberturaTerminal = await _lifecycle.AvancarStatusAsync(502, OrdemServicoStateMachine.Recebido);
+            reaberturaTerminal.Sucesso.Should().BeFalse();
+            osCancelada.Status.Should().Be(OrdemServicoStateMachine.Cancelado);
+
+            _estoqueMock.Verify(e => e.DeduzirEstoqueAsync(It.IsAny<int>()), Times.Never);
+            _dashboardServiceMock.Verify(d => d.InvalidarCacheAsync(), Times.Never);
+        }
+
+        [Fact]
+        public async Task MutacoesDeOrdem_InvalidamCacheDoDashboardENormalizamAliasLegado()
+        {
+            var cliente = new Cliente { Id = 91, Nome = "Renato", Cpf = "22233344455", Telefone = "43911110000" };
+            _context.Clientes.Add(cliente);
+            await _context.SaveChangesAsync();
+
+            var entrada = await _lifecycle.RegistrarEntradaAsync(new OrdemServicoCreateDto
+            {
+                ClienteId = 91,
+                Equipamento = "Mac mini",
+                ProblemaRelatado = "SSD"
+            });
+            entrada.Sucesso.Should().BeTrue();
+            var os = entrada.Ordem!;
+
+            os.Status = OrdemServicoStateMachine.ProntoParaRetirada;
+            os.DataConclusao = DateTime.UtcNow.AddHours(-1);
+            await _context.SaveChangesAsync();
+
+            // Normalizacao no mesmo estagio (alias legado -> chave canonica) nao deve disparar notificacao
+            var edicaoMesmoEstagio = await _lifecycle.AtualizarOrdemAsync(os.Id, new OrdemServico
+            {
+                Id = os.Id,
+                ClienteId = 91,
+                Equipamento = "Mac mini",
+                ProblemaRelatado = "SSD",
+                Status = OrdemServicoStateMachine.Concluido
+            });
+            edicaoMesmoEstagio.Sucesso.Should().BeTrue();
+            os.Status.Should().Be(OrdemServicoStateMachine.Concluido);
+            _notificationMock.Verify(
+                n => n.EnviarNotificacaoStatusAsync(It.IsAny<Cliente>(), It.IsAny<OrdemServico>(), It.IsAny<string>()),
+                Times.Never);
+
+            var avancarAlias = await _lifecycle.AvancarStatusAsync(os.Id, OrdemServicoStateMachine.EntregueCurto);
+            avancarAlias.Sucesso.Should().BeTrue();
+            os.Status.Should().Be(OrdemServicoStateMachine.Entregue);
+
+            var osExcluivel = new OrdemServico { Id = 503, ClienteId = 91, Equipamento = "Teclado", ProblemaRelatado = "Tecla" };
+            _context.OrdensServico.Add(osExcluivel);
+            await _context.SaveChangesAsync();
+
+            var exclusao = await _lifecycle.ExcluirOrdemAsync(503);
+            exclusao.Sucesso.Should().BeTrue();
+
+            _dashboardServiceMock.Verify(d => d.InvalidarCacheAsync(), Times.Exactly(4));
         }
 
         private sealed class FailingSaveDbContext : AppDbContext

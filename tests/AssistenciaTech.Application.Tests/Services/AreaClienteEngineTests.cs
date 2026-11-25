@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
 using FluentAssertions;
@@ -33,7 +34,7 @@ namespace AssistenciaTech.Application.Tests.Services
             using var context = GetDbContext(dbName);
 
             var cliente = new Cliente { Id = 1, Nome = "Ana Paula", Cpf = "123.456.789-01", Telefone = "11988887777" };
-            var os = new OrdemServico { Id = 10, Cliente = cliente, Equipamento = "Dell Inspiron", Status = WorkflowStatus.EmAnalise, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 10, Cliente = cliente, Equipamento = "Dell Inspiron", Status = OrdemServicoStateMachine.EmAnalise, DataEntrada = DateTime.UtcNow };
 
             context.Clientes.Add(cliente);
             context.OrdensServico.Add(os);
@@ -61,7 +62,7 @@ namespace AssistenciaTech.Application.Tests.Services
             using var context = GetDbContext(dbName);
 
             var cliente = new Cliente { Id = 2, Nome = "Bruno Silva", Cpf = "123.456.789-01", Telefone = "11988887777" };
-            var os = new OrdemServico { Id = 20, Cliente = cliente, Equipamento = "MacBook Air", Status = WorkflowStatus.EmReparo, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 20, Cliente = cliente, Equipamento = "MacBook Air", Status = OrdemServicoStateMachine.EmReparo, DataEntrada = DateTime.UtcNow };
 
             context.Clientes.Add(cliente);
             context.OrdensServico.Add(os);

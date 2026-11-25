@@ -42,15 +42,15 @@ namespace AssistenciaTech.Application.Tests.Controllers
             var estoqueMock = new Mock<IEstoqueEngine>();
             var notificationMock = new Mock<INotificationService>();
             var evidenciaStorageMock = new Mock<IEvidenciaStorage>();
+            var mockPdfGeneratorService = new Mock<IPdfGeneratorService>();
+            var mockDashboardService = new Mock<IAdminDashboardService>();
             var lifecycle = new OrdemServicoLifecycle(
                 context,
                 estoqueMock.Object,
                 notificationMock.Object,
                 evidenciaStorageMock.Object,
+                mockDashboardService.Object,
                 new Mock<ILogger<OrdemServicoLifecycle>>().Object);
-
-            var mockPdfGeneratorService = new Mock<IPdfGeneratorService>();
-            var mockDashboardService = new Mock<IAdminDashboardService>();
 
             var controller = new AdminController(
                 new Mock<ILogger<AdminController>>().Object,

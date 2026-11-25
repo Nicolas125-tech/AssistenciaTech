@@ -6,6 +6,7 @@ using System.Security.Claims;
 using System.Text;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.DTOs;
 using AssistenciaTech.Models;
 using Microsoft.AspNetCore.Identity;
@@ -140,7 +141,7 @@ namespace AssistenciaTech.Services
             }
 
             var nomeOperador = string.IsNullOrWhiteSpace(tecnicoNome) ? $"Tecnico#{tecnicoId}" : tecnicoNome;
-            var lifecycleResult = await _lifecycle.AvancarStatusAsync(osId, WorkflowStatus.Concluido, laudoFinal, nomeOperador);
+            var lifecycleResult = await _lifecycle.AvancarStatusAsync(osId, OrdemServicoStateMachine.Concluido, laudoFinal, nomeOperador);
             if (!lifecycleResult.Sucesso)
             {
                 return VisitaResult.Invalido(lifecycleResult.Mensagem, lifecycleResult.Erros);

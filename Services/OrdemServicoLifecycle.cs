@@ -22,6 +22,7 @@ namespace AssistenciaTech.Services
         private readonly IEstoqueEngine _estoqueEngine;
         private readonly INotificationService _notificationService;
         private readonly IEvidenciaStorage _evidenciaStorage;
+        private readonly IAdminDashboardService _dashboardService;
         private readonly ILogger<OrdemServicoLifecycle> _logger;
 
         public OrdemServicoLifecycle(
@@ -29,12 +30,14 @@ namespace AssistenciaTech.Services
             IEstoqueEngine estoqueEngine,
             INotificationService notificationService,
             IEvidenciaStorage evidenciaStorage,
+            IAdminDashboardService dashboardService,
             ILogger<OrdemServicoLifecycle> logger)
         {
             _context = context;
             _estoqueEngine = estoqueEngine;
             _notificationService = notificationService;
             _evidenciaStorage = evidenciaStorage;
+            _dashboardService = dashboardService;
             _logger = logger;
         }
 
@@ -63,11 +66,12 @@ namespace AssistenciaTech.Services
                 DescontoAplicado = dto.DescontoAplicado,
                 ValorOrcamento = (dto.CustoPecas + dto.CustoMaoDeObra) - dto.DescontoAplicado,
                 DataEntrada = DateTime.UtcNow,
-                Status = WorkflowStatus.Recebido
+                Status = OrdemServicoStateMachine.Recebido
             };
 
             _context.OrdensServico.Add(ordem);
             await _context.SaveChangesAsync();
+            await _dashboardService.InvalidarCacheAsync();
 
             // Regra: Alerta de Retorno por Número de Série (30 dias)
             string? mensagemGarantia = null;
@@ -133,8 +137,10 @@ namespace AssistenciaTech.Services
                 throw;
             }
 
+            await _dashboardService.InvalidarCacheAsync();
+
             // 6. Notificação pós-commit com isolamento de falha
-            if (ordemExistente.Status != statusAnterior && ordemExistente.Cliente != null)
+            if (!OrdemServicoStateMachine.EhMesmoEstagio(statusAnterior, ordemExistente.Status) && ordemExistente.Cliente != null)
             {
                 await DispararNotificacaoSeguraAsync(ordemExistente.Cliente, ordemExistente, statusAnterior);
             }
@@ -169,16 +175,17 @@ namespace AssistenciaTech.Services
 
             _context.Update(ordemExistente);
             await _context.SaveChangesAsync();
+            await _dashboardService.InvalidarCacheAsync();
 
-            if (ordemExistente.Status != statusAnterior && ordemExistente.Cliente != null)
+            if (!OrdemServicoStateMachine.EhMesmoEstagio(statusAnterior, ordemExistente.Status) && ordemExistente.Cliente != null)
             {
                 await DispararNotificacaoSeguraAsync(ordemExistente.Cliente, ordemExistente, statusAnterior);
             }
 
             _logger.LogInformation("Status da OS #{OsId} avançado para {NovoStatus} por {Usuario}.",
-                ordemExistente.Id, novoStatus, usuarioResponsavel ?? "sistema");
+                ordemExistente.Id, ordemExistente.Status, usuarioResponsavel ?? "sistema");
 
-            return OrdemServicoResult.Ok(ordemExistente, $"Status atualizado para {novoStatus}.");
+            return OrdemServicoResult.Ok(ordemExistente, $"Status atualizado para {ordemExistente.Status}.");
         }
 
         public Task<List<SelecaoItemDto>> ObterClientesParaSelecaoAsync() =>
@@ -268,6 +275,7 @@ namespace AssistenciaTech.Services
 
             _context.OrdensServico.Remove(ordem);
             await _context.SaveChangesAsync();
+            await _dashboardService.InvalidarCacheAsync();
 
             _logger.LogInformation("Ordem de serviço #{OsId} excluída com sucesso por {Usuario}.", id, usuarioResponsavel ?? "sistema");
             return OrdemServicoResult.Ok(ordem, "Ordem de serviço excluída com sucesso.");
@@ -379,64 +387,85 @@ namespace AssistenciaTech.Services
 
         private async Task<(bool CanProceed, string? Erro)> ProcessarRegrasTransicaoAsync(OrdemServico ordem, string statusAnterior, string novoStatus)
         {
-            ordem.Status = novoStatus;
+            var destinoNormalizado = OrdemServicoStateMachine.TentarObterEstagio(novoStatus, out var estagioDestino)
+                ? estagioDestino.Chave
+                : novoStatus;
+
+            EquipamentoBackup? backup = null;
+            bool possuiBackupNaoDevolvido = false;
+            if (destinoNormalizado == OrdemServicoStateMachine.Entregue
+                && ordem.DataEntregaCliente == null
+                && ordem.EquipamentoBackupId.HasValue)
+            {
+                backup = await _context.EquipamentosBackup.FindAsync(ordem.EquipamentoBackupId);
+                possuiBackupNaoDevolvido = backup != null && !backup.Disponivel;
+            }
+
+            if (!OrdemServicoStateMachine.ValidarTransicao(statusAnterior, novoStatus, possuiBackupNaoDevolvido, backup?.Descricao, out var erroDominio))
+            {
+                return (false, erroDominio);
+            }
+
+            ordem.Status = OrdemServicoStateMachine.NormalizarStatus(novoStatus);
 
             // 1. Conclusão da OS -> Baixa de estoque
-            if (ordem.Status == WorkflowStatus.Concluido && OrdemServicoStateMachine.ExigeBaixaDeEstoque(statusAnterior, ordem.Status, ordem.DataConclusao))
+            if (ordem.Status == OrdemServicoStateMachine.Concluido && OrdemServicoStateMachine.ExigeBaixaDeEstoque(statusAnterior, ordem.Status, ordem.DataConclusao))
             {
-                ordem.DataConclusao = DateTime.UtcNow;
-                var deducaoResult = await _estoqueEngine.DeduzirEstoqueAsync(ordem.Id);
-                if (!deducaoResult.Sucesso)
+                var erroEstoque = await TentarDeduzirEstoqueComRollbackAsync(ordem, statusAnterior);
+                if (erroEstoque != null)
                 {
-                    ordem.Status = statusAnterior;
-                    return (false, deducaoResult.Mensagem);
+                    return (false, erroEstoque);
                 }
             }
             // 2. Estorno de Conclusão -> Devolve estoque
             else if (OrdemServicoStateMachine.ExigeEstornoDeEstoque(statusAnterior, ordem.Status))
             {
+                var dataConclusaoAnterior = ordem.DataConclusao;
                 ordem.DataConclusao = null;
                 var estornoResult = await _estoqueEngine.RestaurarEstoqueAsync(ordem.Id);
                 if (!estornoResult.Sucesso)
                 {
                     ordem.Status = statusAnterior;
+                    ordem.DataConclusao = dataConclusaoAnterior;
                     return (false, estornoResult.Mensagem);
                 }
             }
 
-            // 3. Entrega ao cliente -> Valida devolução do backup
-            if (ordem.Status == WorkflowStatus.Entregue && ordem.DataEntregaCliente == null)
+            // 3. Entrega ao cliente -> Garante timestamp e baixa de estoque se ainda não concluída
+            if (ordem.Status == OrdemServicoStateMachine.Entregue && ordem.DataEntregaCliente == null)
             {
-                if (ordem.EquipamentoBackupId.HasValue)
-                {
-                    var backup = await _context.EquipamentosBackup.FindAsync(ordem.EquipamentoBackupId);
-                    bool possuiBackupNaoDevolvido = backup != null && !backup.Disponivel;
-                    if (!OrdemServicoStateMachine.ValidarTransicao(statusAnterior, ordem.Status, possuiBackupNaoDevolvido, backup?.Descricao, out var erroDominio))
-                    {
-                        ordem.Status = statusAnterior; // reverte status
-                        return (false, erroDominio);
-                    }
-                }
-
                 ordem.DataEntregaCliente = DateTime.UtcNow;
 
                 if (ordem.DataConclusao == null)
                 {
-                    ordem.DataConclusao = DateTime.UtcNow;
-                    var deducaoResult = await _estoqueEngine.DeduzirEstoqueAsync(ordem.Id);
-                    if (!deducaoResult.Sucesso)
+                    var erroEstoque = await TentarDeduzirEstoqueComRollbackAsync(ordem, statusAnterior);
+                    if (erroEstoque != null)
                     {
-                        ordem.Status = statusAnterior;
-                        return (false, deducaoResult.Mensagem);
+                        ordem.DataEntregaCliente = null;
+                        return (false, erroEstoque);
                     }
                 }
             }
-            else if (ordem.Status != WorkflowStatus.Entregue)
+            else if (ordem.Status != OrdemServicoStateMachine.Entregue)
             {
                 ordem.DataEntregaCliente = null;
             }
 
             return (true, null);
+        }
+
+        private async Task<string?> TentarDeduzirEstoqueComRollbackAsync(OrdemServico ordem, string statusAnterior)
+        {
+            ordem.DataConclusao = DateTime.UtcNow;
+            var deducaoResult = await _estoqueEngine.DeduzirEstoqueAsync(ordem.Id);
+            if (deducaoResult.Sucesso)
+            {
+                return null;
+            }
+
+            ordem.Status = statusAnterior;
+            ordem.DataConclusao = null;
+            return deducaoResult.Mensagem ?? "Falha ao deduzir estoque.";
         }
 
         private async Task<List<string>> ProcessarEvidenciasUploadAsync(OrdemServico ordem, IFormFileCollection fotos)

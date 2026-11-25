@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
 using FluentAssertions;
@@ -106,9 +107,9 @@ namespace AssistenciaTech.Application.Tests.Services
         public async Task EnviarNotificacaoStatusComResultadoAsync_ComClienteNulo_NaoAcionaTransportERetornaFalha()
         {
             var sut = CreateSut();
-            var os = new OrdemServico { Id = 1, Equipamento = "PC", Status = WorkflowStatus.Concluido };
+            var os = new OrdemServico { Id = 1, Equipamento = "PC", Status = OrdemServicoStateMachine.Concluido };
 
-            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(null, os, WorkflowStatus.EmReparo);
+            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(null, os, OrdemServicoStateMachine.EmReparo);
 
             result.Sucesso.Should().BeFalse();
             _transportMock.Verify(t => t.EnviarAsync(It.IsAny<MensageriaEnvelope>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -127,7 +128,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var cliente = new Cliente { Id = 10, Nome = "Maria", TelegramChatId = "chat-10", Telefone = "43999", Email = "m@m.com" };
             var os = new OrdemServico { Id = 108, ClienteId = 10, Equipamento = "MacBook", Status = "Cancelado", ValorOrcamento = 200m };
 
-            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(cliente, os, WorkflowStatus.EmReparo);
+            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(cliente, os, OrdemServicoStateMachine.EmReparo);
 
             result.Sucesso.Should().BeTrue();
             captured.Should().NotBeNull();
@@ -151,9 +152,9 @@ namespace AssistenciaTech.Application.Tests.Services
             });
 
             var cliente = new Cliente { Id = 11, Nome = "João", TelegramChatId = "chat-11" };
-            var os = new OrdemServico { Id = 104, ClienteId = 11, Equipamento = "Dell G15", Status = WorkflowStatus.Concluido, ValorOrcamento = 450m };
+            var os = new OrdemServico { Id = 104, ClienteId = 11, Equipamento = "Dell G15", Status = OrdemServicoStateMachine.Concluido, ValorOrcamento = 450m };
 
-            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(cliente, os, WorkflowStatus.EmReparo);
+            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(cliente, os, OrdemServicoStateMachine.EmReparo);
 
             result.Sucesso.Should().BeTrue();
             captured!.Texto.Should().Contain("Olá João, o status da sua OS #104 (Dell G15) foi atualizado de 'Em Reparo' para 'Concluído'.");
@@ -207,9 +208,9 @@ namespace AssistenciaTech.Application.Tests.Services
                 .ReturnsAsync(MensageriaDeliveryResult.Falha("Forbidden", statusCode: 403, bloqueadoPeloUsuario: true, tentativas: 1));
 
             var sut = CreateSut();
-            var os = new OrdemServico { Id = 110, ClienteId = 12, Equipamento = "Lenovo", Status = WorkflowStatus.Concluido };
+            var os = new OrdemServico { Id = 110, ClienteId = 12, Equipamento = "Lenovo", Status = OrdemServicoStateMachine.Concluido };
 
-            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(cliente, os, WorkflowStatus.EmReparo);
+            var result = await sut.EnviarNotificacaoStatusComResultadoAsync(cliente, os, OrdemServicoStateMachine.EmReparo);
 
             result.Sucesso.Should().BeFalse();
             result.BloqueadoPeloUsuario.Should().BeTrue();
