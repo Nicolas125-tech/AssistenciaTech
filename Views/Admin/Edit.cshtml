@@ -2,6 +2,13 @@
 
 @{
     ViewData["Title"] = "Atualizar Ordem de Serviço";
+    var statusBaseWorkflow = (!ViewData.ModelState.IsValid
+        && Context.Request.HasFormContentType
+        && Context.Request.Form.TryGetValue("_statusPersistido", out var statusForm)
+        && !string.IsNullOrWhiteSpace(statusForm))
+        ? OrdemServicoStateMachine.NormalizarStatus(statusForm.ToString())
+        : OrdemServicoStateMachine.NormalizarStatus(Model.Status);
+    var statusAtualBadge = OrdemServicoStateMachine.ObterEstagio(statusBaseWorkflow);
 }
 
 <div class="container-fluid px-lg-4 py-4">
@@ -13,13 +20,14 @@
                         <div class="workbench-eyebrow">Manutenção de Bancada</div>
                         <h5 class="mb-0 fw-semibold text-white">Atualizar OS #@Model.Id</h5>
                     </div>
-                    <span class="badge bg-secondary font-monospace">@Model.Status</span>
+                    <span class="badge @statusAtualBadge.BadgeClass font-monospace">@statusAtualBadge.RotuloCompleto</span>
                 </div>
                 <div class="card-body p-4">
                     <form asp-action="Edit" enctype="multipart/form-data">
                         <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
                         
                         <!-- Campos ocultos necessários para o Post -->
+                        <input type="hidden" name="_statusPersistido" value="@statusBaseWorkflow" />
                         <input type="hidden" asp-for="Id" />
                         <input type="hidden" asp-for="ClienteId" />
                         <input type="hidden" asp-for="DataEntrada" />
@@ -149,14 +157,15 @@
                         <div class="row mb-3">
                             <div class="col-md-12 form-group">
                                 <label asp-for="Status" class="form-label small text-muted mb-1">Status do fluxo</label>
+                                @{
+                                    var statusSelecionado = OrdemServicoStateMachine.NormalizarStatus(Model.Status);
+                                    var opcoesStatus = OrdemServicoStateMachine.ObterOpcoesTransicao(statusBaseWorkflow);
+                                }
                                 <select asp-for="Status" class="form-select font-monospace">
-                                    <option value="@AssistenciaTech.Models.WorkflowStatus.Recebido">@AssistenciaTech.Models.WorkflowStatus.Recebido</option>
-                                    <option value="@AssistenciaTech.Models.WorkflowStatus.EmAnalise">@AssistenciaTech.Models.WorkflowStatus.EmAnalise</option>
-                                    <option value="@AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao">@AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao</option>
-                                    <option value="@AssistenciaTech.Models.WorkflowStatus.AguardandoPecas">@AssistenciaTech.Models.WorkflowStatus.AguardandoPecas</option>
-                                    <option value="@AssistenciaTech.Models.WorkflowStatus.EmReparo">@AssistenciaTech.Models.WorkflowStatus.EmReparo</option>
-                                    <option value="@AssistenciaTech.Models.WorkflowStatus.Concluido">@AssistenciaTech.Models.WorkflowStatus.Concluido</option>
-                                    <option value="@AssistenciaTech.Models.WorkflowStatus.Entregue">@AssistenciaTech.Models.WorkflowStatus.Entregue</option>
+                                    @foreach (var opcao in opcoesStatus)
+                                    {
+                                        <option value="@opcao.Chave" selected="@(opcao.Chave == statusSelecionado)">@opcao.RotuloCompleto</option>
+                                    }
                                 </select>
                                 <span asp-validation-for="Status" class="text-danger small"></span>
                             </div>

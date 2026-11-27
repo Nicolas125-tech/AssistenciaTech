@@ -69,7 +69,7 @@ AssistenciaTech/
 ### O padrão de modelo duplo
 
 Para manter alta produtividade sem abrir mão de isolamento de regras críticas:
-- **Camada de Produção MVC/EF (`Models/` e `Controllers/`):** Alimenta as Views do sistema administrativo via Entity Framework Core (`Npgsql`), controlando o fluxo ativo com constantes em `WorkflowStatus.cs`.
+- **Camada de Produção MVC/EF (`Models/` e `Controllers/`):** Alimenta as Views do sistema administrativo via Entity Framework Core (`Npgsql`), consumindo o catálogo canônico de estados definido em `OrdemServicoStateMachine.cs`.
 - **Camada de Domínio Puro (`src/AssistenciaTech.Domain/`):** Implementa o State Pattern estrito através da interface `IOrdemServicoState` e classes de estado em `OrdemServicoStates.cs`, garantindo que comportamentos de validação possam ser testados de forma unitária sem dependência de banco de dados.
 
 ### Proteção por DTOs em todas as entradas

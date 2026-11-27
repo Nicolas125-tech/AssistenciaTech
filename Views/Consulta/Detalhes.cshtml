@@ -2,18 +2,7 @@
 
 @{
     ViewData["Title"] = $"Ordem de Serviço #{Model.Id}";
-
-    string statusBadgeClass = Model.Status switch
-    {
-        AssistenciaTech.Models.WorkflowStatus.Recebido => "bg-secondary",
-        AssistenciaTech.Models.WorkflowStatus.EmAnalise => "bg-warning",
-        AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao => "bg-info",
-        AssistenciaTech.Models.WorkflowStatus.AguardandoPecas => "bg-danger",
-        AssistenciaTech.Models.WorkflowStatus.EmReparo => "bg-primary",
-        AssistenciaTech.Models.WorkflowStatus.Concluido => "bg-success",
-        AssistenciaTech.Models.WorkflowStatus.Entregue => "bg-dark",
-        _ => "bg-secondary"
-    };
+    string statusBadgeClass = OrdemServicoStateMachine.ObterEstagio(Model.Status).BadgeClass;
 }
 
 <div class="container mt-4 mt-lg-5">

@@ -2,16 +2,7 @@
 
 @{
     ViewData["Title"] = "Painel Operacional · Ordens de Serviço";
-    var kanbanColunas = new (string StatusKey, string Titulo, string BadgeClass, string IconClass)[]
-    {
-        (AssistenciaTech.Models.WorkflowStatus.Recebido, "Recebido", "bg-secondary", "bi-inbox"),
-        (AssistenciaTech.Models.WorkflowStatus.EmAnalise, "Em Análise", "bg-warning", "bi-search"),
-        (AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao, "Aguardando Aprovação", "bg-info", "bi-hourglass-split"),
-        (AssistenciaTech.Models.WorkflowStatus.AguardandoPecas, "Aguardando Peças", "bg-danger", "bi-box-seam"),
-        (AssistenciaTech.Models.WorkflowStatus.EmReparo, "Em Reparo", "bg-primary", "bi-tools"),
-        (AssistenciaTech.Models.WorkflowStatus.Concluido, "Concluído", "bg-success", "bi-check2-circle"),
-        (AssistenciaTech.Models.WorkflowStatus.Entregue, "Entregue", "bg-dark", "bi-bag-check")
-    };
+    var kanbanColunas = OrdemServicoStateMachine.ColunasKanban;
 }
 
 <div class="container-fluid mt-4 px-lg-4">
@@ -79,13 +70,10 @@
                 <div class="col-md-4 col-sm-8">
                     <select name="statusFilter" class="form-select">
                         <option value="">Todos os status do fluxo</option>
-                        <option value="@AssistenciaTech.Models.WorkflowStatus.Recebido" selected="@(Model.StatusFilter == AssistenciaTech.Models.WorkflowStatus.Recebido)">Recebido</option>
-                        <option value="@AssistenciaTech.Models.WorkflowStatus.EmAnalise" selected="@(Model.StatusFilter == AssistenciaTech.Models.WorkflowStatus.EmAnalise)">Em Análise</option>
-                        <option value="@AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao" selected="@(Model.StatusFilter == AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao)">Aguardando Aprovação do Orçamento</option>
-                        <option value="@AssistenciaTech.Models.WorkflowStatus.AguardandoPecas" selected="@(Model.StatusFilter == AssistenciaTech.Models.WorkflowStatus.AguardandoPecas)">Aguardando Peças</option>
-                        <option value="@AssistenciaTech.Models.WorkflowStatus.EmReparo" selected="@(Model.StatusFilter == AssistenciaTech.Models.WorkflowStatus.EmReparo)">Em Reparo</option>
-                        <option value="@AssistenciaTech.Models.WorkflowStatus.Concluido" selected="@(Model.StatusFilter == AssistenciaTech.Models.WorkflowStatus.Concluido)">Concluído</option>
-                        <option value="@AssistenciaTech.Models.WorkflowStatus.Entregue" selected="@(Model.StatusFilter == AssistenciaTech.Models.WorkflowStatus.Entregue)">Entregue ao Cliente</option>
+                        @foreach (var estagio in OrdemServicoStateMachine.Catalogo)
+                        {
+                            <option value="@estagio.Chave" selected="@OrdemServicoStateMachine.EhMesmoEstagio(Model.StatusFilter, estagio.Chave)">@estagio.RotuloCompleto</option>
+                        }
                     </select>
                 </div>
                 <div class="col-md-3 col-sm-4 d-flex gap-2">
@@ -215,17 +203,8 @@
                             {
                                 @foreach (var item in Model.DashboardData.Ordens)
                                 {
-                                    string badgeClass = item.Status switch
-                                    {
-                                        AssistenciaTech.Models.WorkflowStatus.Recebido => "bg-secondary",
-                                        AssistenciaTech.Models.WorkflowStatus.EmAnalise => "bg-warning",
-                                        AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao => "bg-info",
-                                        AssistenciaTech.Models.WorkflowStatus.AguardandoPecas => "bg-danger",
-                                        AssistenciaTech.Models.WorkflowStatus.EmReparo => "bg-primary",
-                                        AssistenciaTech.Models.WorkflowStatus.Concluido => "bg-success",
-                                        AssistenciaTech.Models.WorkflowStatus.Entregue => "bg-dark",
-                                        _ => "bg-secondary"
-                                    };
+                                    var estagio = OrdemServicoStateMachine.ObterEstagio(item.Status);
+                                    string badgeClass = estagio.BadgeClass;
 
                                     <tr>
                                         <td class="fw-bold">
@@ -258,7 +237,7 @@
                                         <td class="font-monospace small">@item.DataEntrada.ToString("dd/MM/yyyy")</td>
                                         <td>
                                             <span class="badge @badgeClass">@item.Status</span>
-                                            @if (item.Status == AssistenciaTech.Models.WorkflowStatus.Entregue && item.DataVencimentoGarantia.HasValue)
+                                            @if (OrdemServicoStateMachine.EhMesmoEstagio(item.Status, OrdemServicoStateMachine.Entregue) && item.DataVencimentoGarantia.HasValue)
                                             {
                                                 <br />
                                                 @if (item.GarantiaAtiva)
@@ -305,15 +284,13 @@
                     @foreach (var col in kanbanColunas)
                     {
                         var ordensColuna = Model.DashboardData.Ordens
-                            .Where(o => string.Equals(o.Status, col.StatusKey, StringComparison.OrdinalIgnoreCase)
-                                     || (col.StatusKey == AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao && o.Status == "Aguardando Aprovação")
-                                     || (col.StatusKey == AssistenciaTech.Models.WorkflowStatus.Entregue && o.Status == "Entregue"))
+                            .Where(o => OrdemServicoStateMachine.EhMesmoEstagio(o.Status, col.Chave))
                             .ToList();
 
                         <div class="kanban-column">
                             <div class="kanban-column-header">
                                 <span class="fw-semibold small d-flex align-items-center gap-2">
-                                    <i class="bi @col.IconClass text-primary"></i> @col.Titulo
+                                    <i class="bi @col.IconClass text-primary"></i> @col.RotuloCurto
                                 </span>
                                 <span class="badge @col.BadgeClass font-monospace">@ordensColuna.Count</span>
                             </div>

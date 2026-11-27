@@ -49,17 +49,7 @@
                                 <tbody>
                                     @foreach (var os in Model)
                                     {
-                                        string statusBadgeClass = os.Status switch
-                                        {
-                                            AssistenciaTech.Models.WorkflowStatus.Recebido => "bg-secondary",
-                                            AssistenciaTech.Models.WorkflowStatus.EmAnalise => "bg-warning",
-                                            AssistenciaTech.Models.WorkflowStatus.AguardandoAprovacao => "bg-info",
-                                            AssistenciaTech.Models.WorkflowStatus.AguardandoPecas => "bg-danger",
-                                            AssistenciaTech.Models.WorkflowStatus.EmReparo => "bg-primary",
-                                            AssistenciaTech.Models.WorkflowStatus.Concluido => "bg-success",
-                                            AssistenciaTech.Models.WorkflowStatus.Entregue => "bg-dark",
-                                            _ => "bg-secondary"
-                                        };
+                                        string statusBadgeClass = OrdemServicoStateMachine.ObterEstagio(os.Status).BadgeClass;
 
                                         <tr>
                                             <td class="ps-4 font-monospace fw-semibold">#@os.Id</td>
