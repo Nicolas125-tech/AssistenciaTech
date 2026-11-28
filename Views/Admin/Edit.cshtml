@@ -23,8 +23,21 @@
                     <span class="badge @statusAtualBadge.BadgeClass font-monospace">@statusAtualBadge.RotuloCompleto</span>
                 </div>
                 <div class="card-body p-4">
-                    <form asp-action="Edit" enctype="multipart/form-data">
-                        <div asp-validation-summary="ModelOnly" class="text-danger mb-3"></div>
+                    <form id="formEditOrdem"
+                          asp-action="Edit"
+                          enctype="multipart/form-data"
+                          data-status-base="@statusBaseWorkflow"
+                          data-status-base-terminal="@(statusAtualBadge.EhTerminal.ToString().ToLowerInvariant())">
+                        @if (!ViewData.ModelState.IsValid)
+                        {
+                            <div id="editValidationAlert" class="alert alert-danger d-flex align-items-start gap-2 mb-3" role="alert" tabindex="-1">
+                                <i class="bi bi-exclamation-octagon-fill mt-1 flex-shrink-0"></i>
+                                <div class="flex-grow-1">
+                                    <div class="fw-semibold small mb-1">Não foi possível salvar as alterações:</div>
+                                    <div asp-validation-summary="All" class="small mb-0"></div>
+                                </div>
+                            </div>
+                        }
                         
                         <!-- Campos ocultos necessários para o Post -->
                         <input type="hidden" name="_statusPersistido" value="@statusBaseWorkflow" />
@@ -167,6 +180,11 @@
                                         <option value="@opcao.Chave" selected="@(opcao.Chave == statusSelecionado)">@opcao.RotuloCompleto</option>
                                     }
                                 </select>
+                                <div id="statusWorkflowHint" class="form-text small text-muted mt-1"></div>
+                                <div id="backupDeliveryWarning" class="alert alert-warning py-2 px-3 small mt-2 @(Model.EquipamentoBackupId.HasValue ? "" : "d-none")" role="status">
+                                    <i class="bi bi-laptop me-1"></i>
+                                    <strong>Aparelho de backup vinculado:</strong> para marcar como <em>Entregue ao Cliente</em>, selecione <strong>"Nenhum emprestado"</strong> no campo <em>Empréstimo (aparelho backup)</em> acima ou registre a devolução antes de salvar.
+                                </div>
                                 <span asp-validation-for="Status" class="text-danger small"></span>
                             </div>
                         </div>
@@ -274,6 +292,87 @@
                     }
                 });
             }
+
+            function inicializarAlertaValidacao() {
+                const alerta = document.getElementById('editValidationAlert');
+                if (!alerta) return;
+                alerta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                alerta.focus({ preventScroll: true });
+            }
+
+            const STATUS_CONCLUIDO = @Json.Serialize(OrdemServicoStateMachine.Concluido);
+            const STATUS_ENTREGUE = @Json.Serialize(OrdemServicoStateMachine.Entregue);
+            const STATUS_CANCELADO = @Json.Serialize(OrdemServicoStateMachine.Cancelado);
+
+            function atualizarOrientacaoWorkflow() {
+                const statusSelect = document.getElementById('Status');
+                const hintEl = document.getElementById('statusWorkflowHint');
+                const formEl = document.getElementById('formEditOrdem');
+                if (!statusSelect || !hintEl || !formEl) return;
+
+                const statusBase = formEl.dataset.statusBase || '';
+                const escolhido = statusSelect.value;
+
+                if (escolhido === STATUS_CONCLUIDO) {
+                    hintEl.textContent = 'Ao salvar como Concluído, as peças utilizadas serão baixadas do estoque e o cliente será notificado.';
+                } else if (escolhido === STATUS_ENTREGUE) {
+                    hintEl.textContent = 'Estágio definitivo: após Entregue ao Cliente, a OS não poderá ser reaberta.';
+                } else if (escolhido === STATUS_CANCELADO) {
+                    hintEl.textContent = 'Estágio definitivo: após Cancelado, a OS não poderá ser reaberta e ficará visível na visualização Tabela ou pelo filtro de status.';
+                } else {
+                    hintEl.textContent = `Exibindo apenas os próximos estágios permitidos a partir de "${statusBase}".`;
+                }
+            }
+
+            function atualizarAvisoBackup() {
+                const backupSelect = document.getElementById('EquipamentoBackupId');
+                const avisoBackup = document.getElementById('backupDeliveryWarning');
+                if (!backupSelect || !avisoBackup) return;
+
+                const possuiBackup = Boolean(backupSelect.value);
+                avisoBackup.classList.toggle('d-none', !possuiBackup);
+            }
+
+            function inicializarConfirmacaoTerminal() {
+                const formEl = document.getElementById('formEditOrdem');
+                const statusSelect = document.getElementById('Status');
+                if (!formEl || !statusSelect) return;
+
+                formEl.addEventListener('submit', function (event) {
+                    const submitter = event.submitter;
+                    if (submitter && submitter.hasAttribute('formaction')) {
+                        return;
+                    }
+
+                    const baseTerminal = formEl.dataset.statusBaseTerminal === 'true';
+                    if (baseTerminal) {
+                        return;
+                    }
+
+                    const destino = statusSelect.value;
+                    if (destino === STATUS_ENTREGUE || destino === STATUS_CANCELADO) {
+                        const confirmado = window.confirm(`Confirmar mudança definitiva desta OS para "${destino}"? Este estágio não poderá ser reaberto.`);
+                        if (!confirmado) {
+                            event.preventDefault();
+                        }
+                    }
+                });
+            }
+
+            const statusSelect = document.getElementById('Status');
+            if (statusSelect) {
+                statusSelect.addEventListener('change', atualizarOrientacaoWorkflow);
+            }
+
+            const backupSelect = document.getElementById('EquipamentoBackupId');
+            if (backupSelect) {
+                backupSelect.addEventListener('change', atualizarAvisoBackup);
+            }
+
+            inicializarAlertaValidacao();
+            atualizarOrientacaoWorkflow();
+            atualizarAvisoBackup();
+            inicializarConfirmacaoTerminal();
         });
     </script>
 }
