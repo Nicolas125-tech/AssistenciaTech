@@ -1,6 +1,7 @@
 using System;
 using System.Data.Common;
 using System.Threading.Tasks;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.DTOs;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
@@ -114,12 +115,10 @@ namespace AssistenciaTech.Controllers
                     var result = await _lifecycle.RegistrarEntradaAsync(dto, User?.Identity?.Name);
                     if (result.Sucesso)
                     {
+                        DefinirTempData("MensagemSucesso", $"OS #{result.Ordem?.Id} registrada com sucesso.");
                         if (!string.IsNullOrEmpty(result.Mensagem) && result.Mensagem.Contains("garantia", StringComparison.OrdinalIgnoreCase))
                         {
-                            if (TempData != null)
-                            {
-                                TempData["AlertaGarantia"] = result.Mensagem;
-                            }
+                            DefinirTempData("AlertaGarantia", result.Mensagem);
                         }
                         return RedirectToAction(nameof(Index));
                     }
@@ -185,6 +184,7 @@ namespace AssistenciaTech.Controllers
                     return View(ordemServico);
                 }
 
+                DefinirTempData("MensagemSucesso", FormatarMensagemSucessoEdicao(id, result.Ordem?.Status ?? ordemServico.Status));
                 return RedirectToAction(nameof(Index));
             }
             catch (Exception ex)
@@ -209,6 +209,11 @@ namespace AssistenciaTech.Controllers
                     return RedirectToAction(nameof(Index), new { erro = result.Mensagem });
                 }
 
+                if (result.Sucesso)
+                {
+                    DefinirTempData("MensagemSucesso", $"OS #{id} excluída com sucesso.");
+                }
+
                 return RedirectToAction(nameof(Index));
             }
             catch (DbException ex)
@@ -219,7 +224,7 @@ namespace AssistenciaTech.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Erro ao excluir a OS {Id}.", id);
-                TempData["ErrorMessage"] = "Ocorreu um erro ao tentar excluir a Ordem de Serviço.";
+                DefinirTempData("MensagemErro", "Ocorreu um erro ao tentar excluir a Ordem de Serviço.");
                 return RedirectToAction(nameof(Index));
             }
         }
@@ -268,6 +273,24 @@ namespace AssistenciaTech.Controllers
         {
             var clientes = await _lifecycle.ObterClientesParaSelecaoAsync();
             ViewBag.Clientes = new SelectList(clientes, "Id", "Descricao", selectedId?.ToString());
+        }
+
+        private void DefinirTempData(string chave, string mensagem)
+        {
+            if (TempData != null)
+            {
+                TempData[chave] = mensagem;
+            }
+        }
+
+        private static string FormatarMensagemSucessoEdicao(int id, string? status)
+        {
+            if (OrdemServicoStateMachine.EhMesmoEstagio(status, OrdemServicoStateMachine.Cancelado))
+            {
+                return $"OS #{id} cancelada com sucesso. Ordens canceladas ficam acessíveis na visualização Tabela ou pelo filtro de status.";
+            }
+
+            return $"OS #{id} atualizada com sucesso ({OrdemServicoStateMachine.NormalizarStatus(status)}).";
         }
     }
 }

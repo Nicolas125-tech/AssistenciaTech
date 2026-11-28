@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using AssistenciaTech.Controllers;
+using AssistenciaTech.Domain.States;
 using AssistenciaTech.DTOs;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
@@ -176,6 +177,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
 
             var redirect = result.Should().BeOfType<RedirectToActionResult>().Subject;
             redirect.ActionName.Should().Be("Index");
+            _controller.TempData["MensagemSucesso"]?.ToString().Should().Contain("#10");
             _controller.TempData["AlertaGarantia"]?.ToString().Should().Contain("garantia");
         }
 
@@ -282,7 +284,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
         [Fact]
         public async Task Edit_Post_ReturnsRedirectToIndex_WhenValid()
         {
-            var os = new OrdemServico { Id = 10, Equipamento = "Dell" };
+            var os = new OrdemServico { Id = 10, Equipamento = "Dell", Status = OrdemServicoStateMachine.EmReparo };
             _mockLifecycle
                 .Setup(l => l.AtualizarOrdemAsync(10, os, null, It.IsAny<string?>()))
                 .ReturnsAsync(OrdemServicoResult.Ok(os));
@@ -291,6 +293,25 @@ namespace AssistenciaTech.Application.Tests.Controllers
 
             var redirect = result.Should().BeOfType<RedirectToActionResult>().Subject;
             redirect.ActionName.Should().Be("Index");
+            _controller.TempData["MensagemSucesso"]?.ToString().Should().Contain("#10").And.Contain(OrdemServicoStateMachine.EmReparo);
+        }
+
+        [Fact]
+        public async Task Edit_Post_QuandoStatusCancelado_DefineToastInformandoFiltroETabela()
+        {
+            var os = new OrdemServico { Id = 11, Equipamento = "Dell", Status = OrdemServicoStateMachine.Cancelado };
+            _mockLifecycle
+                .Setup(l => l.AtualizarOrdemAsync(11, os, null, It.IsAny<string?>()))
+                .ReturnsAsync(OrdemServicoResult.Ok(os));
+
+            var result = await _controller.Edit(11, os, null);
+
+            var redirect = result.Should().BeOfType<RedirectToActionResult>().Subject;
+            redirect.ActionName.Should().Be("Index");
+            _controller.TempData["MensagemSucesso"]?.ToString()
+                .Should().Contain("#11")
+                .And.Contain("Tabela")
+                .And.Contain("filtro");
         }
 
         [Fact]
@@ -345,6 +366,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
                 .ReturnsAsync(OrdemServicoResult.Ok(new OrdemServico { Id = 1 }));
             var okResult = (await _controller.Delete(1)).Should().BeOfType<RedirectToActionResult>().Subject;
             okResult.RouteValues.Should().BeNull();
+            _controller.TempData["MensagemSucesso"]?.ToString().Should().Contain("#1");
 
             _mockLifecycle.Setup(l => l.ExcluirOrdemAsync(999, It.IsAny<string?>()))
                 .ReturnsAsync(OrdemServicoResult.NaoEncontrado());
@@ -365,7 +387,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
                 .ThrowsAsync(new InvalidOperationException("Unexpected"));
             var genErrResult = (await _controller.Delete(4)).Should().BeOfType<RedirectToActionResult>().Subject;
             genErrResult.RouteValues.Should().BeNull();
-            _controller.TempData["ErrorMessage"].Should().Be("Ocorreu um erro ao tentar excluir a Ordem de Serviço.");
+            _controller.TempData["MensagemErro"].Should().Be("Ocorreu um erro ao tentar excluir a Ordem de Serviço.");
         }
 
         [Fact]
