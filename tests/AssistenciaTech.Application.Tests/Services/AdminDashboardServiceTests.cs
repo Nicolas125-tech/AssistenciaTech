@@ -35,7 +35,7 @@ namespace AssistenciaTech.Application.Tests.Services
             {
                 new OrdemServico
                 {
-                    Id = 1, ClienteId = 1, Equipamento = "Notebook Dell", ProblemaRelatado = "Não liga",
+                    Id = 1, ClienteId = 1, Equipamento = "Notebook Dell", NumeroSerie = "SN-DELL-9981", ProblemaRelatado = "Não liga",
                     Status = OrdemServicoStateMachine.Recebido, ValorOrcamento = 100m, DataEntrada = DateTime.UtcNow.AddDays(-5)
                 },
                 new OrdemServico
@@ -206,6 +206,27 @@ namespace AssistenciaTech.Application.Tests.Services
 
             cacheMock.Verify(c => c.RemoveAsync("AdminDashboard_StatusGroup"), Times.Once);
             cacheMock.Verify(c => c.RemoveAsync("AdminDashboard_TotalOrdens"), Times.Once);
+        }
+
+        [Fact]
+        public async Task GetDashboardDataAsync_ComBuscaPorNumeroSerieEEspacos_RetornaOrdemEUsaCacheQuandoApenasEspacos()
+        {
+            using var context = GetDbContext();
+            await SeedDataAsync(context);
+            var cacheMock = new Mock<IResilientCacheService>();
+            cacheMock.SetupGet(c => c.IsAvailable).Returns(true);
+
+            var service = new AdminDashboardService(context, Mock.Of<IEstoqueEngine>(), cacheMock.Object);
+
+            var resultadoPorSerial = await service.GetDashboardDataAsync("  SN-DELL-9981  ", string.Empty);
+
+            resultadoPorSerial.Ordens.Should().ContainSingle(o => o.Id == 1);
+            resultadoPorSerial.TotalAbertas.Should().Be(1);
+
+            var resultadoApenasEspacos = await service.GetDashboardDataAsync("   ", "   ");
+
+            resultadoApenasEspacos.Ordens.Should().HaveCount(5);
+            cacheMock.Verify(c => c.GetAsync<List<StatusGroupDto>>("AdminDashboard_StatusGroup"), Times.Once);
         }
     }
 }

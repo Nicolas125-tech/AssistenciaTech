@@ -26,7 +26,7 @@ namespace AssistenciaTech.Services
 
     public interface IAdminDashboardService
     {
-        Task<DashboardDto> GetDashboardDataAsync(string searchString, string statusFilter, int page = 1, int pageSize = 50);
+        Task<DashboardDto> GetDashboardDataAsync(string? searchString, string? statusFilter, int page = 1, int pageSize = 50);
         Task InvalidarCacheAsync();
     }
 
@@ -60,11 +60,14 @@ namespace AssistenciaTech.Services
             await _cache.RemoveAsync(CacheKeyTotalOrdens);
         }
 
-        public async Task<DashboardDto> GetDashboardDataAsync(string searchString, string statusFilter, int page = 1, int pageSize = 50)
+        public async Task<DashboardDto> GetDashboardDataAsync(string? searchString, string? statusFilter, int page = 1, int pageSize = 50)
         {
-            var query = ApplyFilters(searchString, statusFilter);
+            var termoBusca = searchString?.Trim();
+            var filtroStatus = statusFilter?.Trim();
 
-            bool hasFilters = !string.IsNullOrEmpty(searchString) || !string.IsNullOrEmpty(statusFilter);
+            var query = ApplyFilters(termoBusca, filtroStatus);
+
+            bool hasFilters = !string.IsNullOrWhiteSpace(termoBusca) || !string.IsNullOrWhiteSpace(filtroStatus);
 
             var (statusGroupDb, totalOrdens) = await GetStatusGroupDataAsync(query, hasFilters);
 
@@ -91,18 +94,23 @@ namespace AssistenciaTech.Services
             };
         }
 
-        private IQueryable<OrdemServico> ApplyFilters(string searchString, string statusFilter)
+        private IQueryable<OrdemServico> ApplyFilters(string? termoBusca, string? filtroStatus)
         {
             var query = _context.OrdensServico.Include(o => o.Cliente).AsNoTracking().AsQueryable();
 
-            if (!string.IsNullOrEmpty(searchString))
+            if (!string.IsNullOrWhiteSpace(termoBusca))
             {
-                query = query.Where(o => (o.Cliente.Nome != null && o.Cliente.Nome.Contains(searchString)) || o.Equipamento.Contains(searchString) || o.Id.ToString() == searchString);
+                bool ehIdNumerico = int.TryParse(termoBusca, out var osId);
+                query = query.Where(o =>
+                    (o.Cliente != null && o.Cliente.Nome != null && o.Cliente.Nome.Contains(termoBusca))
+                    || o.Equipamento.Contains(termoBusca)
+                    || (o.NumeroSerie != null && o.NumeroSerie.Contains(termoBusca))
+                    || (ehIdNumerico && o.Id == osId));
             }
 
-            if (!string.IsNullOrEmpty(statusFilter))
+            if (!string.IsNullOrWhiteSpace(filtroStatus))
             {
-                var statusEquivalentes = OrdemServicoStateMachine.ObterAliasesDoEstagio(statusFilter);
+                var statusEquivalentes = OrdemServicoStateMachine.ObterAliasesDoEstagio(filtroStatus);
                 query = query.Where(o => statusEquivalentes.Contains(o.Status));
             }
 
