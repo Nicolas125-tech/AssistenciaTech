@@ -89,6 +89,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
 
             var redirect = result.Should().BeOfType<RedirectToActionResult>().Subject;
             redirect.ActionName.Should().Be(nameof(_controller.Index));
+            _controller.TempData["MensagemSucesso"]?.ToString().Should().Contain("#123");
             _mockEngine.Verify(e => e.FaturarOrdemAsync(123), Times.Once);
         }
 

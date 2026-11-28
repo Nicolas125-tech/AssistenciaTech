@@ -48,6 +48,10 @@ namespace AssistenciaTech.Controllers
 
                 TempData["MensagemErro"] = result.Mensagem;
             }
+            else
+            {
+                TempData["MensagemSucesso"] = $"Cobrança PIX gerada com sucesso para a OS #{osId}.";
+            }
 
             return RedirectToAction(nameof(Index));
         }
