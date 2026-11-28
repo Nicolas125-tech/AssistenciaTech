@@ -45,6 +45,11 @@
                         @if (isAuthenticated && !isCliente)
                         {
                             <li class="nav-item">
+                                <a class="nav-link px-2 @(currentPath.StartsWithSegments("/Admin") ? "active" : "")" asp-area="" asp-controller="Admin" asp-action="Index">
+                                    <i class="bi bi-kanban me-1"></i>Ordens de Serviço
+                                </a>
+                            </li>
+                            <li class="nav-item">
                                 <a class="nav-link px-2 @(currentPath.StartsWithSegments("/Pecas") ? "active text-primary fw-medium" : "")" asp-area="" asp-controller="Pecas" asp-action="Index">
                                     <i class="bi bi-box-seam me-1 text-muted"></i>Estoque
                                 </a>
@@ -55,13 +60,13 @@
                                 </a>
                             </li>
                             <li class="nav-item dropdown">
-                                <a class="nav-link dropdown-toggle px-2 @(currentPath.StartsWithSegments("/Admin") || currentPath.StartsWithSegments("/Tecnicos") || currentPath.StartsWithSegments("/EquipamentoBackup") || currentPath.StartsWithSegments("/Faturamentos") ? "active text-primary fw-medium" : "")" href="#" id="menuAdminDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                <a class="nav-link dropdown-toggle px-2 @(currentPath.StartsWithSegments("/Tecnicos") || currentPath.StartsWithSegments("/EquipamentoBackup") || currentPath.StartsWithSegments("/Faturamentos") ? "active text-primary fw-medium" : "")" href="#" id="menuAdminDropdown" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                                     <i class="bi bi-speedometer2 me-1 text-muted"></i>Painel Admin
                                 </a>
                                 <ul class="dropdown-menu workbench-dropdown shadow-lg" aria-labelledby="menuAdminDropdown">
                                     <li>
                                         <a class="dropdown-item py-2 @(currentPath.StartsWithSegments("/Admin") ? "active" : "")" asp-area="" asp-controller="Admin" asp-action="Index">
-                                            <i class="bi bi-table me-2 text-primary"></i>Geral (OS)
+                                            <i class="bi bi-table me-2 text-primary"></i>Ordens de Serviço (Painel)
                                         </a>
                                     </li>
                                     <li><hr class="dropdown-divider border-secondary my-1"></li>
@@ -95,18 +100,18 @@
 
                     <ul class="navbar-nav align-items-lg-center gap-2 mt-2 mt-lg-0">
                         <li class="nav-item dropdown">
-                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Escolha qual tela abre por padrão no acesso ao site">
+                            <button class="btn btn-sm btn-outline-secondary dropdown-toggle d-inline-flex align-items-center gap-2" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Escolha qual tela pública abre por padrão no acesso ao site">
                                 <i class="bi bi-sliders2 text-primary"></i>
-                                <span>Início: <strong class="font-monospace">@(telaPreferida == "Consulta" ? "Consulta" : "Bancada")</strong></span>
+                                <span>Abertura: <strong class="font-monospace">@(telaPreferida == "Consulta" ? "Consulta" : "Catálogo")</strong></span>
                             </button>
                             <div class="dropdown-menu dropdown-menu-end p-3 workbench-dropdown workbench-panel shadow-lg" style="width: 320px; max-width: calc(100vw - 2rem);">
-                                <div class="fw-semibold small mb-1">Tela de abertura</div>
+                                <div class="fw-semibold small mb-1">Tela pública inicial</div>
                                 <p class="text-muted small mb-3">Defina qual tela abre quando alguém entra no endereço principal.</p>
                                 <form asp-controller="Home" asp-action="DefinirTelaInicial" method="post" class="d-grid gap-2">
                                     @Html.AntiForgeryToken()
                                     <input type="hidden" name="returnUrl" value="@Context.Request.Path" />
                                     <button type="submit" name="telaInicial" value="Bancada" class="btn btn-sm text-start py-2 @(telaPreferida != "Consulta" ? "btn-primary" : "btn-outline-secondary")">
-                                        <i class="bi bi-grid-1x2 me-2"></i>Bancada completa (Consulta + Catálogo)
+                                        <i class="bi bi-grid-1x2 me-2"></i>Site completo (Consulta + Catálogo)
                                     </button>
                                     <button type="submit" name="telaInicial" value="Consulta" class="btn btn-sm text-start py-2 @(telaPreferida == "Consulta" ? "btn-primary" : "btn-outline-secondary")">
                                         <i class="bi bi-search me-2"></i>Direto na consulta de OS

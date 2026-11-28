@@ -420,6 +420,16 @@ header.layout-header {
   background-color: var(--surface-hover);
 }
 
+.kanban-card-link {
+  color: var(--text-main);
+  text-decoration: none;
+  transition: color 150ms ease;
+}
+
+.kanban-card-link:hover {
+  color: var(--primary-accent);
+}
+
 .kanban-card.priority-urgent {
   border-left: 3px solid var(--danger);
 }

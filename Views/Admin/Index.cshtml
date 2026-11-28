@@ -280,6 +280,23 @@
 
             <!-- MODO 2: QUADRO KANBAN INTERATIVO -->
             <div id="osKanbanView" class="d-none">
+                @{
+                    var canceladasNaPagina = Model.DashboardData.Ordens.Count(o => OrdemServicoStateMachine.EhMesmoEstagio(o.Status, OrdemServicoStateMachine.Cancelado));
+                }
+                <div class="d-flex flex-wrap justify-content-between align-items-center small text-muted mb-3 px-2 py-2 rounded border border-secondary border-opacity-25 bg-body-tertiary">
+                    <span>
+                        <i class="bi bi-info-circle me-1 text-primary"></i>
+                        @if (canceladasNaPagina > 0)
+                        {
+                            <span>@canceladasNaPagina ordem(ns) cancelada(s) nesta página não aparecem no Kanban.</span>
+                            <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline text-decoration-none" onclick="switchDashboardView('table')">Ver na Tabela</button>
+                        }
+                        else
+                        {
+                            <span>Ordens canceladas ficam acessíveis na visualização Tabela ou pelo filtro de status.</span>
+                        }
+                    </span>
+                </div>
                 <div class="kanban-board">
                     @foreach (var col in kanbanColunas)
                     {
@@ -309,7 +326,7 @@
                                         var priorityClass = card.Prioridade == 2 ? "priority-urgent" : (card.Prioridade == 1 ? "priority-high" : "");
                                         <div class="kanban-card @priorityClass">
                                             <div class="d-flex justify-content-between align-items-start mb-2">
-                                                <span class="font-monospace-tech fw-bold">#@card.Id</span>
+                                                <a asp-action="Edit" asp-route-id="@card.Id" class="kanban-card-link font-monospace-tech fw-bold" title="Abrir OS #@card.Id">#@card.Id</a>
                                                 <div class="d-flex gap-1 flex-wrap justify-content-end">
                                                     @if (card.Prioridade == 2)
                                                     {
@@ -325,7 +342,9 @@
                                                     }
                                                 </div>
                                             </div>
-                                            <div class="fw-semibold mb-1">@card.Equipamento</div>
+                                            <div class="fw-semibold mb-1">
+                                                <a asp-action="Edit" asp-route-id="@card.Id" class="kanban-card-link">@card.Equipamento</a>
+                                            </div>
                                             <div class="small text-muted mb-2">
                                                 <i class="bi bi-person me-1"></i>@(card.Cliente?.Nome ?? "Cliente não informado")
                                             </div>
@@ -340,7 +359,7 @@
                                                 </div>
                                                 <div class="d-flex gap-1">
                                                     <a asp-action="Edit" asp-route-id="@card.Id" class="btn btn-sm btn-outline-primary px-2 py-1" title="Abrir OS #@card.Id">
-                                                        <i class="bi bi-pencil-square"></i>
+                                                        <i class="bi bi-pencil-square me-1"></i>Abrir
                                                     </a>
                                                     <a asp-action="ImprimirOs" asp-route-id="@card.Id" target="_blank" class="btn btn-sm btn-outline-secondary px-2 py-1" title="Imprimir recibo">
                                                         <i class="bi bi-printer"></i>
