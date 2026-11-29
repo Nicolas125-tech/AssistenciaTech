@@ -88,6 +88,7 @@ namespace AssistenciaTech.Application.Tests.Services
         [InlineData("../secret.jpg")]
         [InlineData("..\\secret.jpg")]
         [InlineData("sub/foto.jpg")]
+        [InlineData("sub\\foto.jpg")]
         [InlineData("arquivo.txt")]
         public async Task AbrirLeituraAsync_ComNomeInvalidoOuPathTraversal_RetornaInvalido(string? fileName)
         {

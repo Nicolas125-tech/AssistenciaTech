@@ -119,7 +119,9 @@ namespace AssistenciaTech.Services
             fullPath = string.Empty;
             spec = null!;
 
-            if (string.IsNullOrWhiteSpace(fileName))
+            if (string.IsNullOrWhiteSpace(fileName)
+                || fileName.IndexOfAny(new[] { '/', '\\' }) >= 0
+                || fileName.Contains("..", StringComparison.Ordinal))
             {
                 return false;
             }
@@ -138,7 +140,8 @@ namespace AssistenciaTech.Services
 
             spec = matchedSpec;
             fullPath = Path.GetFullPath(Path.Combine(_uploadsFolder, safeFileName));
-            return fullPath.StartsWith(_uploadsFolderPrefix, StringComparison.OrdinalIgnoreCase);
+            var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            return fullPath.StartsWith(_uploadsFolderPrefix, pathComparison);
         }
 
         private static async Task<bool> IsValidFileSignatureAsync(IFormFile file, byte[][] expectedSignatures, CancellationToken ct)

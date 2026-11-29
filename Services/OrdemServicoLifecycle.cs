@@ -322,7 +322,7 @@ namespace AssistenciaTech.Services
                   .Append("\",\"")
                   .Append(os.Equipamento)
                   .Append("\",")
-                  .Append(os.DataEntrada.ToString("dd/MM/yyyy"))
+                  .Append(os.DataEntrada.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture))
                   .Append(',')
                   .Append(os.Status)
                   .Append(',')
