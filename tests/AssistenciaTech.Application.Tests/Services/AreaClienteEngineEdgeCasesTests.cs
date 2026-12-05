@@ -65,9 +65,11 @@ namespace AssistenciaTech.Application.Tests.Services
         public async Task ConsultarStatusPublicoAsync_ComClienteSemCpf_DeveRetornarNaoEncontrado()
         {
             using var context = GetDbContext(Guid.NewGuid().ToString());
-            var cliente = new Cliente { Id = 11, Nome = "Helena", Cpf = null, Telefone = "11988887777" };
-            var os = new OrdemServico { Id = 11, Cliente = cliente, Equipamento = "Notebook", Status = OrdemServicoStateMachine.EmAnalise, DataEntrada = DateTime.UtcNow };
-            context.Clientes.Add(cliente);
+            // Cliente com CPF nulo não pode ser persistido: Cpf é obrigatório no
+            // modelo e o EF InMemory rejeita a inserção (DbUpdateException).
+            // Uma OS sem cliente associado exercita o mesmo caminho do engine
+            // (ordem.Cliente?.Cpf == null) e retorna "não encontrada".
+            var os = new OrdemServico { Id = 11, ClienteId = 11, Equipamento = "Notebook", Status = OrdemServicoStateMachine.EmAnalise, DataEntrada = DateTime.UtcNow };
             context.OrdensServico.Add(os);
             await context.SaveChangesAsync();
 
