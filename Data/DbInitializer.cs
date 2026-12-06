@@ -97,6 +97,8 @@ namespace AssistenciaTech.Data
                         ""Ativo"" boolean NOT NULL DEFAULT TRUE
                     );
 
+                    ALTER TABLE ""Usuarios"" ADD COLUMN IF NOT EXISTS ""TecnicoId"" integer NULL REFERENCES ""Tecnicos"" (""Id"") ON DELETE SET NULL;
+
                     ALTER TABLE ""OrdensServico"" ADD COLUMN IF NOT EXISTS ""LaudoTecnico"" text NULL;
                     ALTER TABLE ""OrdensServico"" ADD COLUMN IF NOT EXISTS ""EquipamentoBackupId"" integer NULL REFERENCES ""EquipamentosBackup"" (""Id"") ON DELETE SET NULL;
                     ALTER TABLE ""OrdensServico"" ADD COLUMN IF NOT EXISTS ""TecnicoId"" integer NULL REFERENCES ""Tecnicos"" (""Id"") ON DELETE SET NULL;

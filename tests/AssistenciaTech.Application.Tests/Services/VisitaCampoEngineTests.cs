@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IdentityModel.Tokens.Jwt;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
 using AssistenciaTech.Domain.States;
@@ -51,9 +52,10 @@ namespace AssistenciaTech.Application.Tests.Services
             using var context = GetDbContext(dbName);
 
             var hasher = new PasswordHasher<Usuario>();
-            var user = new Usuario { Id = 1, Username = "carlos.tecnico" };
+            var user = new Usuario { Id = 1, Username = "carlos.tecnico", Role = "Técnico", TecnicoId = 10 };
             user.PasswordHash = hasher.HashPassword(user, "SenhaForte123!");
-            var tecnico = new Tecnico { Id = 10, Nome = "carlos.tecnico" };
+            // Nome diferente do username: o vínculo é por TecnicoId, não por nome.
+            var tecnico = new Tecnico { Id = 10, Nome = "Carlos Silva" };
 
             context.Usuarios.Add(user);
             context.Tecnicos.Add(tecnico);
@@ -70,12 +72,69 @@ namespace AssistenciaTech.Application.Tests.Services
             // Assert
             result.Sucesso.Should().BeTrue();
             result.TecnicoId.Should().Be(10);
-            result.NomeTecnico.Should().Be("carlos.tecnico");
+            result.NomeTecnico.Should().Be("Carlos Silva");
             result.Token.Should().NotBeNullOrEmpty();
 
             var handler = new JwtSecurityTokenHandler();
             var jwt = handler.ReadJwtToken(result.Token);
             jwt.Issuer.Should().Be("AssistenciaTechTest");
+            var roleClaim = jwt.Claims.FirstOrDefault(c => c.Type == ClaimTypes.Role || c.Type == "role");
+            roleClaim.Should().NotBeNull();
+            roleClaim!.Value.Should().Be("Técnico");
+        }
+
+        [Fact]
+        public async Task AutenticarTecnicoAsync_ComUsuarioSemTecnicoVinculado_DeveRetornarFalha()
+        {
+            // Arrange — usuário com senha válida, mas sem TecnicoId. Existe um
+            // técnico 1 no banco para provar que não há fallback para ele.
+            var dbName = Guid.NewGuid().ToString();
+            using var context = GetDbContext(dbName);
+
+            var hasher = new PasswordHasher<Usuario>();
+            var user = new Usuario { Id = 1, Username = "carlos.tecnico", Role = "Técnico" };
+            user.PasswordHash = hasher.HashPassword(user, "SenhaForte123!");
+            context.Usuarios.Add(user);
+            context.Tecnicos.Add(new Tecnico { Id = 1, Nome = "Técnico Um" });
+            await context.SaveChangesAsync();
+
+            var config = GetConfiguration();
+            var lifecycleMock = new Mock<IOrdemServicoLifecycle>();
+            var loggerMock = new Mock<ILogger<VisitaCampoEngine>>();
+            var engine = new VisitaCampoEngine(context, config, lifecycleMock.Object, loggerMock.Object);
+
+            // Act
+            var result = await engine.AutenticarTecnicoAsync("carlos.tecnico", "SenhaForte123!");
+
+            // Assert
+            result.Sucesso.Should().BeFalse();
+            result.Mensagem.Should().Contain("inválidos");
+        }
+
+        [Fact]
+        public async Task AutenticarTecnicoAsync_ComTecnicoVinculadoInexistente_DeveRetornarFalha()
+        {
+            // Arrange — TecnicoId aponta para um técnico que não existe.
+            var dbName = Guid.NewGuid().ToString();
+            using var context = GetDbContext(dbName);
+
+            var hasher = new PasswordHasher<Usuario>();
+            var user = new Usuario { Id = 1, Username = "carlos.tecnico", Role = "Técnico", TecnicoId = 99 };
+            user.PasswordHash = hasher.HashPassword(user, "SenhaForte123!");
+            context.Usuarios.Add(user);
+            await context.SaveChangesAsync();
+
+            var config = GetConfiguration();
+            var lifecycleMock = new Mock<IOrdemServicoLifecycle>();
+            var loggerMock = new Mock<ILogger<VisitaCampoEngine>>();
+            var engine = new VisitaCampoEngine(context, config, lifecycleMock.Object, loggerMock.Object);
+
+            // Act
+            var result = await engine.AutenticarTecnicoAsync("carlos.tecnico", "SenhaForte123!");
+
+            // Assert
+            result.Sucesso.Should().BeFalse();
+            result.Mensagem.Should().Contain("inválidos");
         }
 
         [Fact]

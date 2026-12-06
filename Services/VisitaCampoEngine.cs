@@ -56,14 +56,28 @@ namespace AssistenciaTech.Services
                 return MobileAuthResult.Falha("Usuário ou senha inválidos.");
             }
 
-            var tecnico = await _context.Tecnicos.FirstOrDefaultAsync(t => t.Nome == user.Username);
-            var tecnicoId = tecnico?.Id ?? 1;
-            var tecnicoNome = tecnico?.Nome ?? user.Username;
+            // C2: o vínculo com o técnico vem de Usuario.TecnicoId. Sem técnico
+            // vinculado (ou com técnico inexistente), o login falha — sem
+            // fallback para o técnico 1 e sem match por nome.
+            if (!user.TecnicoId.HasValue)
+            {
+                return MobileAuthResult.Falha("Usuário ou senha inválidos.");
+            }
+
+            var tecnico = await _context.Tecnicos.FindAsync(user.TecnicoId.Value);
+            if (tecnico == null)
+            {
+                return MobileAuthResult.Falha("Usuário ou senha inválidos.");
+            }
+
+            var tecnicoId = tecnico.Id;
+            var tecnicoNome = tecnico.Nome;
 
             var claims = new[]
             {
                 new Claim(ClaimTypes.NameIdentifier, tecnicoId.ToString()),
-                new Claim(ClaimTypes.Name, user.Username)
+                new Claim(ClaimTypes.Name, user.Username),
+                new Claim(ClaimTypes.Role, user.Role)
             };
 
             var keyStr = _configuration["Jwt:Key"] ?? throw new InvalidOperationException("Jwt:Key is not configured. Please set the 'Jwt:Key' configuration value.");
