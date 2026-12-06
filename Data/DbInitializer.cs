@@ -48,6 +48,7 @@ namespace AssistenciaTech.Data
             {
                 await context.Database.ExecuteSqlRawAsync(@"
                     ALTER TABLE ""Clientes"" ADD COLUMN IF NOT EXISTS ""TelegramChatId"" text NULL;
+                    ALTER TABLE ""Clientes"" ADD COLUMN IF NOT EXISTS ""SenhaHash"" text NULL;
 
                     ALTER TABLE ""OrdensServico"" ADD COLUMN IF NOT EXISTS ""CustoPecas"" numeric NOT NULL DEFAULT 0;
                     ALTER TABLE ""OrdensServico"" ADD COLUMN IF NOT EXISTS ""CustoMaoDeObra"" numeric NOT NULL DEFAULT 0;
@@ -95,6 +96,8 @@ namespace AssistenciaTech.Data
                         ""PercentualComissao"" numeric NOT NULL DEFAULT 0,
                         ""Ativo"" boolean NOT NULL DEFAULT TRUE
                     );
+
+                    ALTER TABLE ""Usuarios"" ADD COLUMN IF NOT EXISTS ""TecnicoId"" integer NULL REFERENCES ""Tecnicos"" (""Id"") ON DELETE SET NULL;
 
                     ALTER TABLE ""OrdensServico"" ADD COLUMN IF NOT EXISTS ""LaudoTecnico"" text NULL;
                     ALTER TABLE ""OrdensServico"" ADD COLUMN IF NOT EXISTS ""EquipamentoBackupId"" integer NULL REFERENCES ""EquipamentosBackup"" (""Id"") ON DELETE SET NULL;

@@ -8,6 +8,7 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 
 namespace AssistenciaTech.Controllers
 {
@@ -16,6 +17,7 @@ namespace AssistenciaTech.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IMensageriaEngine _mensageria;
+        private readonly PasswordHasher<Cliente> _passwordHasher = new PasswordHasher<Cliente>();
 
         public ClientesController(AppDbContext context, IMensageriaEngine mensageria)
         {
@@ -50,6 +52,13 @@ namespace AssistenciaTech.Controllers
                     Email = clienteDto.Email,
                     TelegramChatId = clienteDto.TelegramChatId
                 };
+                // A senha em texto claro nunca é persistida: só o hash vai para o banco.
+                // Sem senha informada, o cliente fica sem SenhaHash e não consegue entrar
+                // na área do cliente até que o administrador defina uma.
+                if (!string.IsNullOrWhiteSpace(clienteDto.Senha))
+                {
+                    cliente.SenhaHash = _passwordHasher.HashPassword(cliente, clienteDto.Senha);
+                }
                 _context.Add(cliente);
                 await _context.SaveChangesAsync();
                 return RedirectToAction(nameof(Index));
@@ -104,6 +113,12 @@ namespace AssistenciaTech.Controllers
                     if (clienteDto.TelegramChatId != null)
                     {
                         clienteExistente.TelegramChatId = clienteDto.TelegramChatId;
+                    }
+
+                    // Só atualiza a senha quando uma nova é informada; em branco, mantém a atual.
+                    if (!string.IsNullOrWhiteSpace(clienteDto.Senha))
+                    {
+                        clienteExistente.SenhaHash = _passwordHasher.HashPassword(clienteExistente, clienteDto.Senha);
                     }
 
                     await _context.SaveChangesAsync();
