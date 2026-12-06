@@ -36,6 +36,39 @@ namespace AssistenciaTech.Services
             _logger = logger;
         }
 
+        private const string BotUsername = "TechOSaviso_bot";
+
+        /// <summary>Validade do token opaco do link de ativação do Telegram.</summary>
+        private static readonly TimeSpan ValidadeVinculoPadrao = TimeSpan.FromDays(7);
+
+        public async Task<string> GerarLinkVinculoAsync(int clienteId, CancellationToken ct = default)
+        {
+            byte[] tokenBytes = RandomNumberGenerator.GetBytes(32);
+            string token = Base64UrlEncode(tokenBytes);
+
+            var vinculo = new VinculoTelegram
+            {
+                TokenHash = CalcularHashToken(token),
+                ClienteId = clienteId,
+                DataCriacao = DateTime.UtcNow,
+                DataExpiracao = DateTime.UtcNow.Add(ValidadeVinculoPadrao)
+            };
+
+            _context.VinculosTelegram.Add(vinculo);
+            await _context.SaveChangesAsync(ct);
+
+            return $"https://t.me/{BotUsername}?start={token}";
+        }
+
+        private static string Base64UrlEncode(byte[] bytes) =>
+            Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+        private static string CalcularHashToken(string token)
+        {
+            byte[] hash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
+            return Convert.ToHexString(hash).ToLowerInvariant();
+        }
+
         public Task EnviarNotificacaoStatusAsync(Cliente cliente, OrdemServico os, string statusAnterior) =>
             EnviarNotificacaoStatusComResultadoAsync(cliente, os, statusAnterior);
 
@@ -113,7 +146,16 @@ namespace AssistenciaTech.Services
                 return WebhookProcessResult.Processado(entregaAjuda, "Comando /start sem identificador.");
             }
 
-            if (!int.TryParse(arg, out int clienteId) || clienteId <= 0)
+            return await VincularClientePorTokenAsync(arg, chatId, ct);
+        }
+
+        private async Task<WebhookProcessResult> VincularClientePorTokenAsync(string token, string chatId, CancellationToken ct)
+        {
+            string tokenHash = CalcularHashToken(token);
+            var vinculo = await _context.VinculosTelegram
+                .FirstOrDefaultAsync(v => v.TokenHash == tokenHash, ct);
+
+            if (vinculo == null || vinculo.DataExpiracao <= DateTime.UtcNow)
             {
                 var entregaInvalida = await EnviarRespostaBotAsync(
                     chatId,
@@ -122,12 +164,31 @@ namespace AssistenciaTech.Services
                 return WebhookProcessResult.Processado(entregaInvalida, "Código de ativação inválido.");
             }
 
-            return await VincularClientePorStartAsync(clienteId, chatId, ct);
-        }
+            if (vinculo.UtilizadoEm != null)
+            {
+                if (string.Equals(vinculo.ChatIdVinculado, chatId, StringComparison.Ordinal))
+                {
+                    var clienteVinculado = await _context.Clientes.FirstOrDefaultAsync(c => c.Id == vinculo.ClienteId, ct);
+                    var entregaIdempotente = await EnviarRespostaBotAsync(
+                        chatId,
+                        $"Olá {clienteVinculado?.Nome}! Seu Telegram já estava vinculado a este chat e continua ativo.",
+                        ct,
+                        clienteVinculado);
+                    return WebhookProcessResult.Processado(entregaIdempotente, "Vínculo reconfirmado.");
+                }
 
-        private async Task<WebhookProcessResult> VincularClientePorStartAsync(int clienteId, string chatId, CancellationToken ct)
-        {
-            var cliente = await _context.Clientes.FirstOrDefaultAsync(c => c.Id == clienteId, ct);
+                _logger.LogWarning(
+                    "[Telegram Webhook] Tentativa bloqueada de reutilizar token de vínculo do Cliente ID {ClienteId} pelo ChatId {ChatId}.",
+                    vinculo.ClienteId, chatId);
+
+                var entregaTokenReutilizado = await EnviarRespostaBotAsync(
+                    chatId,
+                    "Este link de ativação já foi usado por outro Telegram. Solicite um novo link de vinculação na assistência.",
+                    ct);
+                return WebhookProcessResult.Processado(entregaTokenReutilizado, "Reutilização de token bloqueada.");
+            }
+
+            var cliente = await _context.Clientes.FirstOrDefaultAsync(c => c.Id == vinculo.ClienteId, ct);
             if (cliente == null)
             {
                 var entregaNaoEncontrado = await EnviarRespostaBotAsync(
@@ -137,21 +198,12 @@ namespace AssistenciaTech.Services
                 return WebhookProcessResult.Processado(entregaNaoEncontrado, "Cliente não encontrado.");
             }
 
-            if (!string.IsNullOrWhiteSpace(cliente.TelegramChatId))
+            if (!string.IsNullOrWhiteSpace(cliente.TelegramChatId) &&
+                !string.Equals(cliente.TelegramChatId, chatId, StringComparison.Ordinal))
             {
-                if (string.Equals(cliente.TelegramChatId, chatId, StringComparison.Ordinal))
-                {
-                    var entregaIdempotente = await EnviarRespostaBotAsync(
-                        chatId,
-                        $"Olá {cliente.Nome}! Seu Telegram já estava vinculado a este chat e continua ativo.",
-                        ct,
-                        cliente);
-                    return WebhookProcessResult.Processado(entregaIdempotente, "Vínculo reconfirmado.");
-                }
-
                 _logger.LogWarning(
                     "[Telegram Webhook] Tentativa bloqueada de sobrescrever vínculo do Cliente ID {ClienteId} pelo ChatId {ChatId}.",
-                    clienteId, chatId);
+                    cliente.Id, chatId);
 
                 var entregaBloqueio = await EnviarRespostaBotAsync(
                     chatId,
@@ -162,9 +214,11 @@ namespace AssistenciaTech.Services
             }
 
             cliente.TelegramChatId = chatId;
+            vinculo.UtilizadoEm = DateTime.UtcNow;
+            vinculo.ChatIdVinculado = chatId;
             await _context.SaveChangesAsync(ct);
 
-            _logger.LogInformation("[Telegram Webhook] Chat ID {ChatId} vinculado com sucesso ao Cliente ID {ClienteId}", chatId, clienteId);
+            _logger.LogInformation("[Telegram Webhook] Chat ID {ChatId} vinculado com sucesso ao Cliente ID {ClienteId}", chatId, cliente.Id);
 
             var entregaSucesso = await EnviarRespostaBotAsync(
                 chatId,

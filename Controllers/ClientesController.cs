@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using AssistenciaTech.Data;
 using AssistenciaTech.Models;
 using AssistenciaTech.DTOs;
+using AssistenciaTech.Services;
 using System;
 using System.Linq;
 using System.Threading.Tasks;
@@ -15,11 +16,13 @@ namespace AssistenciaTech.Controllers
     public class ClientesController : Controller
     {
         private readonly AppDbContext _context;
+        private readonly IMensageriaEngine _mensageria;
         private readonly PasswordHasher<Cliente> _passwordHasher = new PasswordHasher<Cliente>();
 
-        public ClientesController(AppDbContext context)
+        public ClientesController(AppDbContext context, IMensageriaEngine mensageria)
         {
             _context = context;
+            _mensageria = mensageria;
         }
 
         // GET: Clientes
@@ -80,6 +83,8 @@ namespace AssistenciaTech.Controllers
                 Email = cliente.Email,
                 TelegramChatId = cliente.TelegramChatId
             };
+
+            ViewBag.TelegramLink = await _mensageria.GerarLinkVinculoAsync(cliente.Id);
 
             return View(clienteDto);
         }

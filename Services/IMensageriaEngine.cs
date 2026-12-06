@@ -35,6 +35,13 @@ namespace AssistenciaTech.Services
     {
         Task<WebhookProcessResult> ProcessarWebhookAsync(JsonElement update, string? secretToken, CancellationToken ct = default);
 
+        /// <summary>
+        /// Gera um link de ativação de uso único para o cliente
+        /// (<c>https://t.me/TechOSaviso_bot?start=&lt;token&gt;</c>). O token opaco
+        /// expira em 7 dias e só pode ser usado uma vez.
+        /// </summary>
+        Task<string> GerarLinkVinculoAsync(int clienteId, CancellationToken ct = default);
+
         Task<MensageriaDeliveryResult> EnviarNotificacaoStatusComResultadoAsync(
             Cliente? cliente,
             OrdemServico os,
