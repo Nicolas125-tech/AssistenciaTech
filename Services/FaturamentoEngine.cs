@@ -73,10 +73,23 @@ namespace AssistenciaTech.Services
             decimal baseIcms = os.CustoPecas;
             decimal valorIcms = Math.Round(baseIcms * AliquotaIcmsPadrao, 2);
 
-            // Geração de BR Code Pix Dinâmico
-            string txId = Guid.NewGuid().ToString("N").Substring(0, 25);
-            string valorFormatado = total.ToString("0.00", CultureInfo.InvariantCulture);
-            string qrcodeBase = $"00020101021226580014br.gov.bcb.pix0136{Guid.NewGuid()}5204000053039865405{valorFormatado}5802BR5915AssistenciaTech6009Sao Paulo62290525{txId}6304ABCD";
+            // Geração do BR Code Pix dinâmico (EMV) somente se a chave Pix estiver
+            // configurada (Pix:ChavePix). Sem chave, a fatura é criada sem QR Code
+            // (falha fechada): nenhum QR inválido é gerado e nenhum pagamento pode
+            // ser conciliado por engano. A integração com PSP real está fora do
+            // escopo (aguarda decisão sobre o provedor).
+            string? chavePix = _configuration["Pix:ChavePix"];
+            string? txId = null;
+            string? qrCodePayload = null;
+            if (!string.IsNullOrWhiteSpace(chavePix))
+            {
+                txId = Guid.NewGuid().ToString("N").Substring(0, 25);
+                qrCodePayload = PixBrCode.GerarPayload(chavePix.Trim(), txId, total);
+            }
+            else
+            {
+                _logger.LogWarning("Chave Pix não configurada (Pix:ChavePix). Fatura da OS #{OsId} criada sem QR Code.", osId);
+            }
 
             var faturamento = new Faturamento
             {
@@ -85,7 +98,7 @@ namespace AssistenciaTech.Services
                 DataVencimento = DateTime.UtcNow.AddDays(3),
                 StatusPagamento = PagamentoStatus.Pendente,
                 TxIdPix = txId,
-                QrCodePayload = qrcodeBase,
+                QrCodePayload = qrCodePayload,
 
                 BaseCalculoISS = baseIss,
                 AliquotaISS = AliquotaIssPadrao,
@@ -186,6 +199,18 @@ namespace AssistenciaTech.Services
             var os = faturamento.OrdemServico;
             var cliente = os.Cliente;
 
+            // Dados do prestador vêm de configuração (Prestador:Cnpj e
+            // Prestador:InscricaoMunicipal). Sem eles, a NFS-e não é gerada:
+            // emitir o documento com CNPJ/inscrição fixos produziria um
+            // documento fiscal inválido.
+            string? cnpjPrestador = _configuration["Prestador:Cnpj"];
+            string? inscricaoMunicipal = _configuration["Prestador:InscricaoMunicipal"];
+            if (string.IsNullOrWhiteSpace(cnpjPrestador) || string.IsNullOrWhiteSpace(inscricaoMunicipal))
+            {
+                _logger.LogWarning("Dados do prestador não configurados (Prestador:Cnpj / Prestador:InscricaoMunicipal). NFS-e da fatura #{FaturamentoId} não gerada.", faturamentoId);
+                return ArtefatoFiscalResult.Falha("Dados do prestador não configurados. Configure Prestador:Cnpj e Prestador:InscricaoMunicipal para gerar a NFS-e.", 400);
+            }
+
             XNamespace ns = "http://www.abrasf.org.br/nfse.xsd";
             var xml = new XDocument(
                 new XDeclaration("1.0", "utf-8", null),
@@ -210,8 +235,8 @@ namespace AssistenciaTech.Services
                                 new XElement(ns + "Discriminacao", $"Serviço referente à OS #{os.Id} - Equipamento: {os.Equipamento}")
                             ),
                             new XElement(ns + "Prestador",
-                                new XElement(ns + "Cnpj", "12345678000199"),
-                                new XElement(ns + "InscricaoMunicipal", "123456")
+                                new XElement(ns + "Cnpj", cnpjPrestador.Trim()),
+                                new XElement(ns + "InscricaoMunicipal", inscricaoMunicipal.Trim())
                             ),
                             new XElement(ns + "Tomador",
                                 new XElement(ns + "IdentificacaoTomador",
