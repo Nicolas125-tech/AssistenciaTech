@@ -69,11 +69,19 @@ namespace AssistenciaTech.Application.Tests.Services
 
         private async Task SeedOsComPecaAsync(int osId, string status, DateTime? dataConclusao, int pecaId, int estoque, int quantidade)
         {
+            // O Cliente é obrigatório: ClienteId é FK não-nula (DeleteBehavior.Restrict)
+            // e o lifecycle carrega a OS com Include(o => o.Cliente). Num provedor
+            // relacional (Sqlite) a navegação obrigatória vira INNER JOIN — sem a linha
+            // do Cliente a OS some da consulta e AvancarStatusAsync retorna
+            // "Ordem de serviço #... não encontrada.". Segue o padrão dos demais
+            // testes do lifecycle, que sempre semeiam o Cliente.
+            var cliente = new Cliente { Id = 1, Nome = "Cliente Teste", Cpf = "12345678901", Telefone = "4399999999" };
             var peca = new Peca { Id = pecaId, Nome = "Tela iPhone 13", QuantidadeEstoque = estoque, QuantidadeMinima = 1, ValorUnitario = 350 };
             var ordem = new OrdemServico
             {
                 Id = osId,
                 ClienteId = 1,
+                Cliente = cliente,
                 Equipamento = "iPhone 13",
                 ProblemaRelatado = "Tela quebrada",
                 Status = status,
@@ -82,6 +90,7 @@ namespace AssistenciaTech.Application.Tests.Services
             };
             var osPeca = new OrdemServicoPeca { Id = osId, OrdemServicoId = osId, PecaId = pecaId, Quantidade = quantidade, ValorVenda = 350 };
 
+            _context.Clientes.Add(cliente);
             _context.Pecas.Add(peca);
             _context.OrdensServico.Add(ordem);
             _context.OrdemServicoPecas.Add(osPeca);
