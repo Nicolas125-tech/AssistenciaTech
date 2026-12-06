@@ -8,6 +8,7 @@ using AssistenciaTech.Domain.States;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -305,13 +306,15 @@ namespace AssistenciaTech.Application.Tests.Services
         }
 
         [Fact]
-        public async Task AutenticarClientePorEmailAsync_ComEmailValidoCadastrado_DeveRetornarOkComClaimsPrincipalCliente()
+        public async Task AutenticarClientePorEmailAsync_ComEmailESenhaValidos_DeveRetornarOkComClaimsPrincipalCliente()
         {
             // Arrange
             var dbName = Guid.NewGuid().ToString();
             using var context = GetDbContext(dbName);
 
+            var hasher = new PasswordHasher<Cliente>();
             var cliente = new Cliente { Id = 7, Nome = "Gisele", Email = "gisele@teste.com" };
+            cliente.SenhaHash = hasher.HashPassword(cliente, "senha123");
             context.Clientes.Add(cliente);
             await context.SaveChangesAsync();
 
@@ -319,7 +322,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var engine = new AreaClienteEngine(context, loggerMock.Object);
 
             // Act - Case insensitive
-            var result = await engine.AutenticarClientePorEmailAsync("  GISELE@TESTE.COM  ");
+            var result = await engine.AutenticarClientePorEmailAsync("  GISELE@TESTE.COM  ", "senha123");
 
             // Assert
             result.Sucesso.Should().BeTrue();
@@ -332,7 +335,105 @@ namespace AssistenciaTech.Application.Tests.Services
         }
 
         [Fact]
-        public async Task AutenticarClientePorEmailAsync_ComEmailNaoCadastrado_DeveRetornarFalha()
+        public async Task AutenticarClientePorEmailAsync_ComSenhaIncorreta_DeveRetornarFalhaComMensagemGenerica()
+        {
+            // Arrange
+            var dbName = Guid.NewGuid().ToString();
+            using var context = GetDbContext(dbName);
+
+            var hasher = new PasswordHasher<Cliente>();
+            var cliente = new Cliente { Id = 8, Nome = "Helena", Email = "helena@teste.com" };
+            cliente.SenhaHash = hasher.HashPassword(cliente, "senha-correta");
+            context.Clientes.Add(cliente);
+            await context.SaveChangesAsync();
+
+            var loggerMock = new Mock<ILogger<AreaClienteEngine>>();
+            var engine = new AreaClienteEngine(context, loggerMock.Object);
+
+            // Act
+            var result = await engine.AutenticarClientePorEmailAsync("helena@teste.com", "senha-errada");
+
+            // Assert
+            result.Sucesso.Should().BeFalse();
+            result.Mensagem.Should().Be("E-mail ou senha inválidos.");
+        }
+
+        [Fact]
+        public async Task AutenticarClientePorEmailAsync_ComClienteSemSenha_DeveRetornarFalhaComMensagemGenerica()
+        {
+            // Arrange - Cliente cadastrado antes da senha existir (SenhaHash nulo)
+            var dbName = Guid.NewGuid().ToString();
+            using var context = GetDbContext(dbName);
+
+            var cliente = new Cliente { Id = 9, Nome = "Igor", Email = "igor@teste.com", SenhaHash = null };
+            context.Clientes.Add(cliente);
+            await context.SaveChangesAsync();
+
+            var loggerMock = new Mock<ILogger<AreaClienteEngine>>();
+            var engine = new AreaClienteEngine(context, loggerMock.Object);
+
+            // Act
+            var result = await engine.AutenticarClientePorEmailAsync("igor@teste.com", "qualquer-senha");
+
+            // Assert
+            result.Sucesso.Should().BeFalse();
+            result.Mensagem.Should().Be("E-mail ou senha inválidos.");
+        }
+
+        [Fact]
+        public async Task AutenticarClientePorEmailAsync_ComSenhaVazia_DeveRetornarFalhaComMensagemGenerica()
+        {
+            // Arrange
+            var dbName = Guid.NewGuid().ToString();
+            using var context = GetDbContext(dbName);
+
+            var hasher = new PasswordHasher<Cliente>();
+            var cliente = new Cliente { Id = 10, Nome = "Julia", Email = "julia@teste.com" };
+            cliente.SenhaHash = hasher.HashPassword(cliente, "senha123");
+            context.Clientes.Add(cliente);
+            await context.SaveChangesAsync();
+
+            var loggerMock = new Mock<ILogger<AreaClienteEngine>>();
+            var engine = new AreaClienteEngine(context, loggerMock.Object);
+
+            // Act
+            var result = await engine.AutenticarClientePorEmailAsync("julia@teste.com", "   ");
+
+            // Assert
+            result.Sucesso.Should().BeFalse();
+            result.Mensagem.Should().Be("E-mail ou senha inválidos.");
+        }
+
+        [Fact]
+        public async Task AutenticarClientePorEmailAsync_EmailInexistenteESenhaIncorreta_DevemRetornarAMesmaMensagem()
+        {
+            // Arrange - A mensagem não pode revelar qual parte falhou (sem oráculo de enumeração)
+            var dbName = Guid.NewGuid().ToString();
+            using var context = GetDbContext(dbName);
+
+            var hasher = new PasswordHasher<Cliente>();
+            var cliente = new Cliente { Id = 11, Nome = "Karen", Email = "karen@teste.com" };
+            cliente.SenhaHash = hasher.HashPassword(cliente, "senha123");
+            context.Clientes.Add(cliente);
+            await context.SaveChangesAsync();
+
+            var loggerMock = new Mock<ILogger<AreaClienteEngine>>();
+            var engine = new AreaClienteEngine(context, loggerMock.Object);
+
+            // Act
+            var emailInexistente = await engine.AutenticarClientePorEmailAsync("ninguem@teste.com", "senha123");
+            var senhaIncorreta = await engine.AutenticarClientePorEmailAsync("karen@teste.com", "senha-errada");
+            var senhaNula = await engine.AutenticarClientePorEmailAsync("karen@teste.com", null);
+
+            // Assert
+            emailInexistente.Sucesso.Should().BeFalse();
+            senhaIncorreta.Sucesso.Should().BeFalse();
+            emailInexistente.Mensagem.Should().Be(senhaIncorreta.Mensagem);
+            senhaNula.Mensagem.Should().Be(emailInexistente.Mensagem);
+        }
+
+        [Fact]
+        public async Task AutenticarClientePorEmailAsync_ComEmailNaoCadastrado_DeveRetornarFalhaComMensagemGenerica()
         {
             // Arrange
             var dbName = Guid.NewGuid().ToString();
@@ -342,11 +443,11 @@ namespace AssistenciaTech.Application.Tests.Services
             var engine = new AreaClienteEngine(context, loggerMock.Object);
 
             // Act
-            var result = await engine.AutenticarClientePorEmailAsync("desconhecido@teste.com");
+            var result = await engine.AutenticarClientePorEmailAsync("desconhecido@teste.com", "qualquer-senha");
 
             // Assert
             result.Sucesso.Should().BeFalse();
-            result.Mensagem.Should().Contain("Nenhum cliente cadastrado");
+            result.Mensagem.Should().Be("E-mail ou senha inválidos.");
         }
 
         [Fact]
@@ -360,7 +461,7 @@ namespace AssistenciaTech.Application.Tests.Services
             var engine = new AreaClienteEngine(context, loggerMock.Object);
 
             // Act
-            var result = await engine.AutenticarClientePorEmailAsync("   ");
+            var result = await engine.AutenticarClientePorEmailAsync("   ", "senha123");
 
             // Assert
             result.Sucesso.Should().BeFalse();

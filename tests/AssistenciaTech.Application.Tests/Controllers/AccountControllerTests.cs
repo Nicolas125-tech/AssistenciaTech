@@ -292,11 +292,11 @@ namespace AssistenciaTech.Application.Tests.Controllers
         public async Task LoginCliente_Post_WhenEmailIsEmpty_ReturnsViewResultWithModelError()
         {
             // Arrange
-            _mockAreaClienteEngine.Setup(x => x.AutenticarClientePorEmailAsync(""))
+            _mockAreaClienteEngine.Setup(x => x.AutenticarClientePorEmailAsync("", It.IsAny<string>()))
                 .ReturnsAsync(ClienteAuthResult.Falha("Informe seu e-mail cadastrado."));
 
             // Act
-            var result = await _controller.LoginClientePost("");
+            var result = await _controller.LoginClientePost("", "senha123");
 
             // Assert
             result.Should().BeOfType<ViewResult>();
@@ -307,15 +307,31 @@ namespace AssistenciaTech.Application.Tests.Controllers
         public async Task LoginCliente_Post_WhenClienteNotFound_ReturnsViewResultWithModelError()
         {
             // Arrange
-            _mockAreaClienteEngine.Setup(x => x.AutenticarClientePorEmailAsync("naoexiste@email.com"))
-                .ReturnsAsync(ClienteAuthResult.Falha("Nenhum cliente cadastrado com este e-mail."));
+            _mockAreaClienteEngine.Setup(x => x.AutenticarClientePorEmailAsync("naoexiste@email.com", It.IsAny<string>()))
+                .ReturnsAsync(ClienteAuthResult.Falha("E-mail ou senha inválidos."));
 
             // Act
-            var result = await _controller.LoginClientePost("naoexiste@email.com");
+            var result = await _controller.LoginClientePost("naoexiste@email.com", "senha123");
 
             // Assert
             result.Should().BeOfType<ViewResult>();
             _controller.ModelState.IsValid.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task LoginCliente_Post_WhenSenhaIncorreta_ReturnsViewResultWithModelError_AndPassesSenhaToEngine()
+        {
+            // Arrange - A senha informada no form precisa chegar ao engine (não só o e-mail)
+            _mockAreaClienteEngine.Setup(x => x.AutenticarClientePorEmailAsync("carlos@email.com", "senha-errada"))
+                .ReturnsAsync(ClienteAuthResult.Falha("E-mail ou senha inválidos."));
+
+            // Act
+            var result = await _controller.LoginClientePost("carlos@email.com", "senha-errada");
+
+            // Assert
+            result.Should().BeOfType<ViewResult>();
+            _controller.ModelState.IsValid.Should().BeFalse();
+            _mockAreaClienteEngine.Verify(x => x.AutenticarClientePorEmailAsync("carlos@email.com", "senha-errada"), Times.Once);
         }
 
         [Fact]
@@ -338,11 +354,11 @@ namespace AssistenciaTech.Application.Tests.Controllers
             var identity = new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
             var principal = new ClaimsPrincipal(identity);
 
-            _mockAreaClienteEngine.Setup(x => x.AutenticarClientePorEmailAsync("carlos@email.com"))
+            _mockAreaClienteEngine.Setup(x => x.AutenticarClientePorEmailAsync("carlos@email.com", "senha123"))
                 .ReturnsAsync(ClienteAuthResult.Ok(cliente, principal));
 
             // Act
-            var result = await _controller.LoginClientePost("carlos@email.com");
+            var result = await _controller.LoginClientePost("carlos@email.com", "senha123");
 
             // Assert
             var redirectResult = result.Should().BeOfType<RedirectToActionResult>().Subject;

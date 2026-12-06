@@ -8,6 +8,7 @@ using AssistenciaTech.Data;
 using AssistenciaTech.Models;
 using AssistenciaTech.DTOs;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -135,6 +136,45 @@ namespace AssistenciaTech.Application.Tests.Controllers
         }
 
         [Fact]
+        public async Task Create_Post_ComSenha_DeveSalvarHashESenhaEmTextoClaroNaoDeveSerPersistida()
+        {
+            // Arrange
+            var dto = new ClienteCreateDto { Nome = "Cliente Com Senha", Cpf = "44444444444", Telefone = "11777777777", Email = "comsenha@teste.com", Senha = "senha123" };
+
+            // Act
+            var result = await _controller.Create(dto);
+
+            // Assert
+            result.Should().BeOfType<RedirectToActionResult>();
+
+            var clienteInDb = await _context.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Cpf == "44444444444");
+            clienteInDb.Should().NotBeNull();
+            clienteInDb!.SenhaHash.Should().NotBeNullOrWhiteSpace();
+            clienteInDb.SenhaHash.Should().NotContain("senha123");
+
+            var hasher = new PasswordHasher<Cliente>();
+            hasher.VerifyHashedPassword(clienteInDb, clienteInDb.SenhaHash!, "senha123")
+                .Should().Be(PasswordVerificationResult.Success);
+        }
+
+        [Fact]
+        public async Task Create_Post_SemSenha_DeveSalvarClienteComSenhaHashNulo()
+        {
+            // Arrange - Senha opcional no cadastro; sem ela o cliente não entra na área do cliente
+            var dto = new ClienteCreateDto { Nome = "Cliente Sem Senha", Cpf = "55555555555", Telefone = "11777777777", Email = "semsenha@teste.com" };
+
+            // Act
+            var result = await _controller.Create(dto);
+
+            // Assert
+            result.Should().BeOfType<RedirectToActionResult>();
+
+            var clienteInDb = await _context.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Cpf == "55555555555");
+            clienteInDb.Should().NotBeNull();
+            clienteInDb!.SenhaHash.Should().BeNull();
+        }
+
+        [Fact]
         public async Task Create_Post_InvalidModel_ShouldReturnViewWithModel_AndNotSaveToDb()
         {
             // Arrange
@@ -254,6 +294,56 @@ namespace AssistenciaTech.Application.Tests.Controllers
             clienteInDb.Should().NotBeNull();
             clienteInDb.Nome.Should().Be("Nome Novo");
             clienteInDb.Telefone.Should().Be("11888888888");
+        }
+
+        [Fact]
+        public async Task Edit_Post_ComNovaSenha_DeveAtualizarHashESenhaAntigaDeveDeixarDeFuncionar()
+        {
+            // Arrange
+            var hasher = new PasswordHasher<Cliente>();
+            var cliente = new Cliente { Nome = "Cliente", Cpf = "66666666666", Telefone = "11999999999" };
+            cliente.SenhaHash = hasher.HashPassword(cliente, "senha-antiga");
+            _context.Clientes.Add(cliente);
+            await _context.SaveChangesAsync();
+            _context.ChangeTracker.Clear();
+
+            // Act
+            var result = await _controller.Edit(cliente.Id, new ClienteUpdateDto { Id = cliente.Id, Nome = "Cliente", Cpf = "66666666666", Telefone = "11999999999", Senha = "senha-nova" });
+
+            // Assert
+            result.Should().BeOfType<RedirectToActionResult>();
+
+            var clienteInDb = await _context.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cliente.Id);
+            clienteInDb.Should().NotBeNull();
+            hasher.VerifyHashedPassword(clienteInDb!, clienteInDb!.SenhaHash!, "senha-nova")
+                .Should().Be(PasswordVerificationResult.Success);
+            hasher.VerifyHashedPassword(clienteInDb, clienteInDb.SenhaHash!, "senha-antiga")
+                .Should().Be(PasswordVerificationResult.Failed);
+        }
+
+        [Fact]
+        public async Task Edit_Post_SemSenha_DeveManterHashAtual()
+        {
+            // Arrange
+            var hasher = new PasswordHasher<Cliente>();
+            var cliente = new Cliente { Nome = "Cliente", Cpf = "77777777777", Telefone = "11999999999" };
+            cliente.SenhaHash = hasher.HashPassword(cliente, "senha-atual");
+            _context.Clientes.Add(cliente);
+            await _context.SaveChangesAsync();
+            _context.ChangeTracker.Clear();
+            var hashAntes = cliente.SenhaHash;
+
+            // Act - Edição sem preencher a senha
+            var result = await _controller.Edit(cliente.Id, new ClienteUpdateDto { Id = cliente.Id, Nome = "Cliente Renomeado", Cpf = "77777777777", Telefone = "11999999999" });
+
+            // Assert
+            result.Should().BeOfType<RedirectToActionResult>();
+
+            var clienteInDb = await _context.Clientes.AsNoTracking().FirstOrDefaultAsync(c => c.Id == cliente.Id);
+            clienteInDb.Should().NotBeNull();
+            clienteInDb!.SenhaHash.Should().Be(hashAntes);
+            hasher.VerifyHashedPassword(clienteInDb, clienteInDb.SenhaHash!, "senha-atual")
+                .Should().Be(PasswordVerificationResult.Success);
         }
 
         [Fact]

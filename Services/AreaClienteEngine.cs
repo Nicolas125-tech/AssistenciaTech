@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Threading.Tasks;
 using AssistenciaTech.Data;
 using AssistenciaTech.Models;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -14,6 +15,11 @@ namespace AssistenciaTech.Services
     {
         private readonly AppDbContext _context;
         private readonly ILogger<AreaClienteEngine> _logger;
+        private readonly PasswordHasher<Cliente> _passwordHasher = new PasswordHasher<Cliente>();
+
+        // Mensagem genérica única: não revela se o e-mail existe, se a senha
+        // está errada ou se o cliente ainda não tem senha definida.
+        private const string MensagemCredenciaisInvalidas = "E-mail ou senha inválidos.";
 
         public AreaClienteEngine(AppDbContext context, ILogger<AreaClienteEngine> logger)
         {
@@ -117,7 +123,7 @@ namespace AssistenciaTech.Services
             }
         }
 
-        public async Task<ClienteAuthResult> AutenticarClientePorEmailAsync(string? email)
+        public async Task<ClienteAuthResult> AutenticarClientePorEmailAsync(string? email, string? senha)
         {
             if (string.IsNullOrWhiteSpace(email))
             {
@@ -131,9 +137,15 @@ namespace AssistenciaTech.Services
                 .Include(c => c.OrdensServico)
                 .FirstOrDefaultAsync(c => c.Email != null && c.Email.ToLower() == emailNormalizado);
 
-            if (cliente == null)
+            if (cliente == null || string.IsNullOrEmpty(cliente.SenhaHash) || string.IsNullOrEmpty(senha))
             {
-                return ClienteAuthResult.Falha("Nenhum cliente cadastrado com este e-mail.");
+                return ClienteAuthResult.Falha(MensagemCredenciaisInvalidas);
+            }
+
+            var verificacao = _passwordHasher.VerifyHashedPassword(cliente, cliente.SenhaHash, senha);
+            if (verificacao != PasswordVerificationResult.Success && verificacao != PasswordVerificationResult.SuccessRehashNeeded)
+            {
+                return ClienteAuthResult.Falha(MensagemCredenciaisInvalidas);
             }
 
             var claims = new List<Claim>
