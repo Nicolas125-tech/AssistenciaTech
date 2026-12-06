@@ -7,9 +7,11 @@ using AssistenciaTech.Controllers;
 using AssistenciaTech.Data;
 using AssistenciaTech.Models;
 using AssistenciaTech.DTOs;
+using AssistenciaTech.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 using Xunit;
 
 namespace AssistenciaTech.Application.Tests.Controllers
@@ -71,6 +73,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
         private readonly AppDbContext _context;
         private readonly ClientesController _controller;
         private readonly DbContextOptions<AppDbContext> _options;
+        private readonly Mock<IMensageriaEngine> _mensageriaMock;
 
         public ClientesControllerTests()
         {
@@ -79,7 +82,11 @@ namespace AssistenciaTech.Application.Tests.Controllers
                 .Options;
 
             _context = new AppDbContext(_options);
-            _controller = new ClientesController(_context);
+            _mensageriaMock = new Mock<IMensageriaEngine>();
+            _mensageriaMock
+                .Setup(m => m.GerarLinkVinculoAsync(It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync("https://t.me/TechOSaviso_bot?start=token-falso");
+            _controller = new ClientesController(_context, _mensageriaMock.Object);
         }
 
         [Fact]
@@ -194,6 +201,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
             var model = viewResult.Model.Should().BeOfType<ClienteUpdateDto>().Subject;
             model.Id.Should().Be(cliente.Id);
             model.Nome.Should().Be("Cliente Teste");
+            viewResult.ViewData["TelegramLink"].Should().Be("https://t.me/TechOSaviso_bot?start=token-falso");
         }
 
         [Fact]
@@ -265,7 +273,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
                 .Options;
 
             using var concurrencyContext = new ConcurrencyAppDbContext(options);
-            using var controller = new ClientesController(concurrencyContext);
+            using var controller = new ClientesController(concurrencyContext, _mensageriaMock.Object);
 
             var cliente = new Cliente { Nome = "Old", Cpf = "111", Telefone = "111" };
             concurrencyContext.Clientes.Add(cliente);
@@ -292,7 +300,7 @@ namespace AssistenciaTech.Application.Tests.Controllers
                 .Options;
 
             using var concurrencyContext = new ConcurrencyAppDbContext(options);
-            using var controller = new ClientesController(concurrencyContext);
+            using var controller = new ClientesController(concurrencyContext, _mensageriaMock.Object);
 
             var cliente = new Cliente { Nome = "Old", Cpf = "111", Telefone = "111" };
             concurrencyContext.Clientes.Add(cliente);

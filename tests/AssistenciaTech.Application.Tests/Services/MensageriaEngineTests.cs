@@ -257,8 +257,42 @@ namespace AssistenciaTech.Application.Tests.Services
             _transportMock.Verify(t => t.EnviarAsync(It.IsAny<MensageriaEnvelope>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
+        private static JsonElement UpdateComTexto(string text, long chatId = 777)
+        {
+            return ParseJson(JsonSerializer.Serialize(new { message = new { text, chat = new { id = chatId } } }));
+        }
+
+        private static string ExtrairTokenDoLink(string link)
+        {
+            const string prefixo = "https://t.me/TechOSaviso_bot?start=";
+            link.Should().StartWith(prefixo);
+            return link[prefixo.Length..];
+        }
+
         [Fact]
-        public async Task ProcessarWebhookAsync_StartComBotMentionEIdValido_VinculaClienteERespondePeloTransport()
+        public async Task GerarLinkVinculoAsync_DeveRetornarLinkComTokenOpacoEPersistirVinculoPendente()
+        {
+            _context.Clientes.Add(new Cliente { Id = 15, Nome = "João Silva" });
+            await _context.SaveChangesAsync();
+
+            var sut = CreateSut();
+            string link = await sut.GerarLinkVinculoAsync(15);
+
+            link.Should().StartWith("https://t.me/TechOSaviso_bot?start=");
+            string token = ExtrairTokenDoLink(link);
+            token.Should().NotBe("15");
+            token.Should().HaveLength(43);
+
+            var vinculo = await _context.VinculosTelegram.SingleAsync();
+            vinculo.ClienteId.Should().Be(15);
+            vinculo.TokenHash.Should().NotBe(token);
+            vinculo.UtilizadoEm.Should().BeNull();
+            vinculo.ChatIdVinculado.Should().BeNull();
+            vinculo.DataExpiracao.Should().BeAfter(DateTime.UtcNow);
+        }
+
+        [Fact]
+        public async Task ProcessarWebhookAsync_StartComBotMentionETokenValido_VinculaClienteERespondePeloTransport()
         {
             _context.Clientes.Add(new Cliente { Id = 15, Nome = "João Silva" });
             await _context.SaveChangesAsync();
@@ -270,12 +304,16 @@ namespace AssistenciaTech.Application.Tests.Services
                 .ReturnsAsync(MensageriaDeliveryResult.Ok());
 
             var sut = CreateSut();
-            var update = ParseJson("""{"message":{"text":"/start@TechOSaviso_bot 15","chat":{"id":987654}}}""");
+            string token = ExtrairTokenDoLink(await sut.GerarLinkVinculoAsync(15));
+            var update = UpdateComTexto($"/start@TechOSaviso_bot {token}", 987654);
 
             var result = await sut.ProcessarWebhookAsync(update, "secret-token-123");
 
             result.Status.Should().Be(WebhookProcessStatus.AutorizadoEProcessado);
             (await _context.Clientes.FindAsync(15))!.TelegramChatId.Should().Be("987654");
+            var vinculo = await _context.VinculosTelegram.SingleAsync();
+            vinculo.UtilizadoEm.Should().NotBeNull();
+            vinculo.ChatIdVinculado.Should().Be("987654");
             reply.Should().NotBeNull();
             reply!.Origem.Should().Be(MensageriaOrigem.RespostaBot);
             reply.ChatId.Should().Be("987654");
@@ -283,7 +321,7 @@ namespace AssistenciaTech.Application.Tests.Services
         }
 
         [Fact]
-        public async Task ProcessarWebhookAsync_StartComOutroChatQuandoClienteJaVinculado_BloqueiaTakeoverENaoAlteraBanco()
+        public async Task ProcessarWebhookAsync_StartComTokenValidoMasClienteJaVinculadoAOutroChat_BloqueiaTakeoverENaoAlteraBanco()
         {
             _context.Clientes.Add(new Cliente { Id = 22, Nome = "Maria Oliveira", TelegramChatId = "chat-2200" });
             await _context.SaveChangesAsync();
@@ -295,7 +333,8 @@ namespace AssistenciaTech.Application.Tests.Services
                 .ReturnsAsync(MensageriaDeliveryResult.Ok());
 
             var sut = CreateSut();
-            var update = ParseJson("""{"message":{"text":"/start 22","chat":{"id":9999}}}""");
+            string token = ExtrairTokenDoLink(await sut.GerarLinkVinculoAsync(22));
+            var update = UpdateComTexto($"/start {token}", 9999);
 
             var result = await sut.ProcessarWebhookAsync(update, "secret-token-123");
 
@@ -306,7 +345,7 @@ namespace AssistenciaTech.Application.Tests.Services
         }
 
         [Fact]
-        public async Task ProcessarWebhookAsync_StartComMesmoChat_ConfirmaDeFormaIdempotente()
+        public async Task ProcessarWebhookAsync_StartComMesmoTokenEMesmoChat_ConfirmaDeFormaIdempotente()
         {
             _context.Clientes.Add(new Cliente { Id = 22, Nome = "Maria Oliveira", TelegramChatId = "2200" });
             await _context.SaveChangesAsync();
@@ -318,18 +357,98 @@ namespace AssistenciaTech.Application.Tests.Services
                 .ReturnsAsync(MensageriaDeliveryResult.Ok());
 
             var sut = CreateSut();
-            var update = ParseJson("""{"message":{"text":"/start 22","chat":{"id":2200}}}""");
+            string token = ExtrairTokenDoLink(await sut.GerarLinkVinculoAsync(22));
+
+            var primeiro = await sut.ProcessarWebhookAsync(UpdateComTexto($"/start {token}", 2200), "secret-token-123");
+            primeiro.Status.Should().Be(WebhookProcessStatus.AutorizadoEProcessado);
+
+            var result = await sut.ProcessarWebhookAsync(UpdateComTexto($"/start {token}", 2200), "secret-token-123");
+
+            result.Status.Should().Be(WebhookProcessStatus.AutorizadoEProcessado);
+            (await _context.Clientes.FindAsync(22))!.TelegramChatId.Should().Be("2200");
+            reply!.Texto.Should().Contain("já estava vinculado");
+        }
+
+        [Fact]
+        public async Task ProcessarWebhookAsync_ComTokenReutilizadoPorOutroChat_BloqueiaTakeoverENaoAlteraBanco()
+        {
+            _context.Clientes.Add(new Cliente { Id = 15, Nome = "João Silva" });
+            await _context.SaveChangesAsync();
+
+            MensageriaEnvelope? reply = null;
+            _transportMock
+                .Setup(t => t.EnviarAsync(It.IsAny<MensageriaEnvelope>(), It.IsAny<CancellationToken>()))
+                .Callback<MensageriaEnvelope, CancellationToken>((env, _) => reply = env)
+                .ReturnsAsync(MensageriaDeliveryResult.Ok());
+
+            var sut = CreateSut();
+            string token = ExtrairTokenDoLink(await sut.GerarLinkVinculoAsync(15));
+
+            var primeiro = await sut.ProcessarWebhookAsync(UpdateComTexto($"/start {token}", 2200), "secret-token-123");
+            primeiro.Status.Should().Be(WebhookProcessStatus.AutorizadoEProcessado);
+            (await _context.Clientes.FindAsync(15))!.TelegramChatId.Should().Be("2200");
+
+            var result = await sut.ProcessarWebhookAsync(UpdateComTexto($"/start {token}", 9999), "secret-token-123");
+
+            result.Status.Should().Be(WebhookProcessStatus.AutorizadoEProcessado);
+            (await _context.Clientes.FindAsync(15))!.TelegramChatId.Should().Be("2200");
+            reply!.ChatId.Should().Be("9999");
+            reply.Texto.Should().Contain("já foi usado por outro Telegram");
+        }
+
+        [Fact]
+        public async Task ProcessarWebhookAsync_ComTokenExpirado_RejeitaComOrientacao()
+        {
+            _context.Clientes.Add(new Cliente { Id = 15, Nome = "João Silva" });
+            await _context.SaveChangesAsync();
+
+            MensageriaEnvelope? reply = null;
+            _transportMock
+                .Setup(t => t.EnviarAsync(It.IsAny<MensageriaEnvelope>(), It.IsAny<CancellationToken>()))
+                .Callback<MensageriaEnvelope, CancellationToken>((env, _) => reply = env)
+                .ReturnsAsync(MensageriaDeliveryResult.Ok());
+
+            var sut = CreateSut();
+            string token = ExtrairTokenDoLink(await sut.GerarLinkVinculoAsync(15));
+
+            var vinculo = await _context.VinculosTelegram.SingleAsync();
+            vinculo.DataExpiracao = DateTime.UtcNow.AddMinutes(-1);
+            await _context.SaveChangesAsync();
+
+            var result = await sut.ProcessarWebhookAsync(UpdateComTexto($"/start {token}", 987654), "secret-token-123");
+
+            result.Status.Should().Be(WebhookProcessStatus.AutorizadoEProcessado);
+            (await _context.Clientes.FindAsync(15))!.TelegramChatId.Should().BeNull();
+            reply!.Texto.Should().Contain("Código de ativação inválido");
+        }
+
+        [Fact]
+        public async Task ProcessarWebhookAsync_ComIdNumerico_RejeitaComoTokenInvalido()
+        {
+            _context.Clientes.Add(new Cliente { Id = 15, Nome = "João Silva" });
+            await _context.SaveChangesAsync();
+
+            MensageriaEnvelope? reply = null;
+            _transportMock
+                .Setup(t => t.EnviarAsync(It.IsAny<MensageriaEnvelope>(), It.IsAny<CancellationToken>()))
+                .Callback<MensageriaEnvelope, CancellationToken>((env, _) => reply = env)
+                .ReturnsAsync(MensageriaDeliveryResult.Ok());
+
+            var sut = CreateSut();
+            var update = UpdateComTexto("/start 15", 987654);
 
             var result = await sut.ProcessarWebhookAsync(update, "secret-token-123");
 
             result.Status.Should().Be(WebhookProcessStatus.AutorizadoEProcessado);
-            reply!.Texto.Should().Contain("já estava vinculado");
+            (await _context.Clientes.FindAsync(15))!.TelegramChatId.Should().BeNull();
+            reply!.Texto.Should().Contain("Código de ativação inválido");
         }
 
         [Theory]
         [InlineData("/start abc", "Código de ativação inválido")]
         [InlineData("/start -3", "Código de ativação inválido")]
-        [InlineData("/start 999", "Cliente não encontrado")]
+        [InlineData("/start 999", "Código de ativação inválido")]
+        [InlineData("/start 15", "Código de ativação inválido")]
         [InlineData("/start", "link de ativação enviado pela Assistência")]
         [InlineData("Oi, cadê minha OS?", "canal automático")]
         public async Task ProcessarWebhookAsync_ComComandosEspeciaisOuTextoLivre_EnviaOrientacaoPeloTransport(

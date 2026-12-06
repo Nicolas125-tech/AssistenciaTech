@@ -24,6 +24,7 @@ namespace AssistenciaTech.Data
 
         // Nivel 3 Enterprise
         public DbSet<Usuario> Usuarios { get; set; }
+        public DbSet<VinculoTelegram> VinculosTelegram { get; set; }
         public DbSet<Contrato> Contratos { get; set; }
         public DbSet<Faturamento> Faturamentos { get; set; }
         public DbSet<VisitaCampo> VisitasCampo { get; set; }
