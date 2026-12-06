@@ -14,6 +14,6 @@ namespace AssistenciaTech.Services
         Task<VisualizacaoOSResult> ObterDetalhesSegurosAsync(int id, string? email);
 
         // Autenticação Web do Cliente
-        Task<ClienteAuthResult> AutenticarClientePorEmailAsync(string? email);
+        Task<ClienteAuthResult> AutenticarClientePorEmailAsync(string? email, string? senha);
     }
 }

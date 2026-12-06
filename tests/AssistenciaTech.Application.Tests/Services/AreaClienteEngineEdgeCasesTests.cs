@@ -6,6 +6,7 @@ using AssistenciaTech.Domain.States;
 using AssistenciaTech.Models;
 using AssistenciaTech.Services;
 using FluentAssertions;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -64,12 +65,10 @@ namespace AssistenciaTech.Application.Tests.Services
         [Fact]
         public async Task ConsultarStatusPublicoAsync_ComClienteSemCpf_DeveRetornarNaoEncontrado()
         {
+            // Ordem sem cliente associado (cliente com Cpf nulo não pode ser persistido:
+            // CPF é obrigatório — ver PR #394).
             using var context = GetDbContext(Guid.NewGuid().ToString());
-            // Cliente com CPF nulo não pode ser persistido: Cpf é obrigatório no
-            // modelo e o EF InMemory rejeita a inserção (DbUpdateException).
-            // Uma OS sem cliente associado exercita o mesmo caminho do engine
-            // (ordem.Cliente?.Cpf == null) e retorna "não encontrada".
-            var os = new OrdemServico { Id = 11, ClienteId = 11, Equipamento = "Notebook", Status = OrdemServicoStateMachine.EmAnalise, DataEntrada = DateTime.UtcNow };
+            var os = new OrdemServico { Id = 11, Equipamento = "Notebook", Status = OrdemServicoStateMachine.EmAnalise, DataEntrada = DateTime.UtcNow };
             context.OrdensServico.Add(os);
             await context.SaveChangesAsync();
 
@@ -204,10 +203,44 @@ namespace AssistenciaTech.Application.Tests.Services
             using var context = GetDbContext(Guid.NewGuid().ToString());
             var engine = new AreaClienteEngine(context, new Mock<ILogger<AreaClienteEngine>>().Object);
 
-            var result = await engine.AutenticarClientePorEmailAsync(null);
+            var result = await engine.AutenticarClientePorEmailAsync(null, "senha123");
 
             result.Sucesso.Should().BeFalse();
             result.Mensagem.Should().Contain("Informe seu e-mail");
+        }
+
+        [Fact]
+        public async Task AutenticarClientePorEmailAsync_ComSenhaNula_DeveRetornarFalhaComMensagemGenerica()
+        {
+            using var context = GetDbContext(Guid.NewGuid().ToString());
+            var hasher = new PasswordHasher<Cliente>();
+            var cliente = new Cliente { Id = 18, Nome = "Otavio", Email = "otavio@teste.com" };
+            cliente.SenhaHash = hasher.HashPassword(cliente, "senha123");
+            context.Clientes.Add(cliente);
+            await context.SaveChangesAsync();
+
+            var engine = new AreaClienteEngine(context, new Mock<ILogger<AreaClienteEngine>>().Object);
+
+            var result = await engine.AutenticarClientePorEmailAsync("otavio@teste.com", null);
+
+            result.Sucesso.Should().BeFalse();
+            result.Mensagem.Should().Be("E-mail ou senha inválidos.");
+        }
+
+        [Fact]
+        public async Task AutenticarClientePorEmailAsync_ComClienteSemSenhaHash_DeveRetornarFalhaComMensagemGenerica()
+        {
+            using var context = GetDbContext(Guid.NewGuid().ToString());
+            var cliente = new Cliente { Id = 19, Nome = "Paula", Email = "paula@teste.com", SenhaHash = null };
+            context.Clientes.Add(cliente);
+            await context.SaveChangesAsync();
+
+            var engine = new AreaClienteEngine(context, new Mock<ILogger<AreaClienteEngine>>().Object);
+
+            var result = await engine.AutenticarClientePorEmailAsync("paula@teste.com", "senha123");
+
+            result.Sucesso.Should().BeFalse();
+            result.Mensagem.Should().Be("E-mail ou senha inválidos.");
         }
     }
 }

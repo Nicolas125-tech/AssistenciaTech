@@ -21,5 +21,12 @@ namespace AssistenciaTech.Models
 
         [Display(Name = "Telegram Chat ID")]
         public string? TelegramChatId { get; set; }
+
+        /// <summary>
+        /// Hash da senha de acesso à área do cliente (PasswordHasher&lt;Cliente&gt;).
+        /// Nunca armazena a senha em texto claro. Nulo = cliente sem senha definida
+        /// (não consegue entrar até que o administrador defina uma).
+        /// </summary>
+        public string? SenhaHash { get; set; }
     }
 }

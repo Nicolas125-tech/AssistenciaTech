@@ -22,7 +22,7 @@
                 </div>
                 <div class="card-body p-4">
                     <p class="text-muted small mb-4">
-                        Digite o e-mail cadastrado na entrada do seu equipamento para listar todas as suas ordens de serviço ativas e concluídas.
+                        Digite o e-mail e a senha cadastrados na entrada do seu equipamento para listar todas as suas ordens de serviço ativas e concluídas.
                     </p>
 
                     @if (!ViewData.ModelState.IsValid)
@@ -41,6 +41,14 @@
                             <div class="input-group">
                                 <span class="input-group-text"><i class="bi bi-envelope"></i></span>
                                 <input type="email" class="form-control" id="emailCliente" name="email" placeholder="nome@exemplo.com" required autofocus autocomplete="email">
+                            </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label for="senhaCliente" class="form-label">Sua senha</label>
+                            <div class="input-group">
+                                <span class="input-group-text"><i class="bi bi-key"></i></span>
+                                <input type="password" class="form-control" id="senhaCliente" name="senha" placeholder="Sua senha de acesso" required autocomplete="current-password">
                             </div>
                         </div>
 

@@ -120,11 +120,11 @@ namespace AssistenciaTech.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [ActionName("LoginCliente")]
-        public async Task<IActionResult> LoginClientePost(string email, string? returnUrl = null)
+        public async Task<IActionResult> LoginClientePost(string email, string? senha, string? returnUrl = null)
         {
             ViewData["ReturnUrl"] = returnUrl;
 
-            var authResult = await _areaClienteEngine.AutenticarClientePorEmailAsync(email);
+            var authResult = await _areaClienteEngine.AutenticarClientePorEmailAsync(email, senha);
             if (!authResult.Sucesso || authResult.Principal == null)
             {
                 ModelState.AddModelError(string.Empty, authResult.Mensagem ?? "Erro ao realizar login.");

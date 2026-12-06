@@ -52,6 +52,13 @@
                             <span asp-validation-for="Email" class="text-danger small"></span>
                         </div>
 
+                        <div class="mb-3">
+                            <label asp-for="Senha" class="form-label">Senha de acesso (opcional)</label>
+                            <input asp-for="Senha" class="form-control" type="password" placeholder="Senha inicial da área do cliente" autocomplete="new-password" />
+                            <span asp-validation-for="Senha" class="text-danger small"></span>
+                            <div class="form-text small text-muted">Sem senha, o cliente não consegue entrar na área do cliente até que uma seja definida.</div>
+                        </div>
+
                         <div class="mb-4">
                             <label asp-for="TelegramChatId" class="form-label">Telegram Chat ID (opcional)</label>
                             <input asp-for="TelegramChatId" class="form-control font-monospace" placeholder="Ex: 123456789" />
