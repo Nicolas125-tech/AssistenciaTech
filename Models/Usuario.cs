@@ -17,5 +17,9 @@ namespace AssistenciaTech.Models
         [Required]
         [MaxLength(50)]
         public string Role { get; set; } = "Administrador";
+
+        public int? TecnicoId { get; set; }
+
+        public Tecnico? Tecnico { get; set; }
     }
 }

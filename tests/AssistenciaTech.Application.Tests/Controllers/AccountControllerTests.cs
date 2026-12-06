@@ -95,6 +95,38 @@ namespace AssistenciaTech.Application.Tests.Controllers
         }
 
         [Fact]
+        public async Task Login_ComUsuarioTecnico_DeveEmitirRoleTecnicoNoSignIn()
+        {
+            // Arrange
+            var hasher = new PasswordHasher<Usuario>();
+            var user = new Usuario
+            {
+                Username = "tecnico",
+                Role = "Técnico"
+            };
+            user.PasswordHash = hasher.HashPassword(user, "senha123");
+
+            _context.Usuarios.Add(user);
+            await _context.SaveChangesAsync();
+            _context.ChangeTracker.Clear();
+
+            ClaimsPrincipal? principalCapturado = null;
+            _mockAuthService
+                .Setup(x => x.SignInAsync(It.IsAny<HttpContext>(), It.IsAny<string>(), It.IsAny<ClaimsPrincipal>(), It.IsAny<AuthenticationProperties>()))
+                .Callback<HttpContext, string, ClaimsPrincipal, AuthenticationProperties>((_, _, principal, _) => principalCapturado = principal)
+                .Returns(Task.CompletedTask);
+
+            // Act
+            var result = await _controller.Login("tecnico", "senha123");
+
+            // Assert
+            result.Should().BeOfType<RedirectToActionResult>();
+            principalCapturado.Should().NotBeNull();
+            principalCapturado!.FindFirst(ClaimTypes.Role)?.Value.Should().Be("Técnico");
+            principalCapturado.IsInRole("Administrador").Should().BeFalse();
+        }
+
+        [Fact]
         public void Login_ReturnsRedirectToActionResult_WhenUserIsAlreadyAuthenticated()
         {
             // Arrange
