@@ -23,6 +23,10 @@ namespace AssistenciaTech.Application.Tests.Services
         private readonly Mock<ILogger<FaturamentoEngine>> _mockLogger;
         private readonly FaturamentoEngine _engine;
         private const string ValidSecret = "chave_secreta_webhook_pix_com_mais_de_32_chars_12345";
+        // Valores de teste (fictícios) para a configuração de Pix e prestador.
+        private const string ChavePixTeste = "pagamentos@assistenciatech.com.br";
+        private const string CnpjPrestadorTeste = "11222333000181";
+        private const string InscricaoMunicipalTeste = "654321";
 
         public FaturamentoEngineTests()
         {
@@ -36,6 +40,9 @@ namespace AssistenciaTech.Application.Tests.Services
 
             _mockConfig = new Mock<IConfiguration>();
             _mockConfig.Setup(c => c["WebhookSecret"]).Returns(ValidSecret);
+            _mockConfig.Setup(c => c["Pix:ChavePix"]).Returns(ChavePixTeste);
+            _mockConfig.Setup(c => c["Prestador:Cnpj"]).Returns(CnpjPrestadorTeste);
+            _mockConfig.Setup(c => c["Prestador:InscricaoMunicipal"]).Returns(InscricaoMunicipalTeste);
 
             _mockPdfGenerator = new Mock<IPdfGeneratorService>();
             _mockLogger = new Mock<ILogger<FaturamentoEngine>>();
@@ -126,6 +133,34 @@ namespace AssistenciaTech.Application.Tests.Services
             fatura.TxIdPix.Should().NotBeNullOrWhiteSpace();
             fatura.QrCodePayload.Should().Contain("br.gov.bcb.pix");
             fatura.QrCodePayload.Should().Contain(fatura.TxIdPix);
+            fatura.QrCodePayload.Should().Contain(ChavePixTeste);
+            fatura.QrCodePayload.Should().MatchRegex("6304[0-9A-F]{4}$");
+            PixBrCode.CalcularCrc16(fatura.QrCodePayload![..^4]).Should().Be(fatura.QrCodePayload[^4..]);
+        }
+
+        [Fact]
+        public async Task FaturarOrdemAsync_SemChavePixConfigurada_CriaFaturaSemQrCode()
+        {
+            _mockConfig.Setup(c => c["Pix:ChavePix"]).Returns((string?)null);
+
+            var cliente = new Cliente { Nome = "Cliente Teste", Cpf = "12345678901", Email = "teste@cliente.com" };
+            var os = new OrdemServico
+            {
+                Equipamento = "Notebook",
+                ProblemaRelatado = "Tela",
+                Cliente = cliente,
+                CustoPecas = 100m,
+                CustoMaoDeObra = 100m
+            };
+            _context.OrdensServico.Add(os);
+            await _context.SaveChangesAsync();
+
+            var result = await _engine.FaturarOrdemAsync(os.Id);
+
+            result.Sucesso.Should().BeTrue();
+            result.Faturamento.Should().NotBeNull();
+            result.Faturamento!.QrCodePayload.Should().BeNull();
+            result.Faturamento.TxIdPix.Should().BeNull();
         }
 
         [Fact]
@@ -399,6 +434,59 @@ namespace AssistenciaTech.Application.Tests.Services
             xmlString.Should().Contain("98765432100");
             xmlString.Should().Contain("Maria Santos");
             xmlString.Should().Contain("Dell Inspiron");
+        }
+
+        [Fact]
+        public async Task GerarXmlNfseAsync_SemDadosDoPrestador_RetornaFalhaComErroClaro()
+        {
+            _mockConfig.Setup(c => c["Prestador:Cnpj"]).Returns((string?)null);
+
+            var cliente = new Cliente { Nome = "Maria Santos", Cpf = "987.654.321-00", Email = "maria@email.com", Telefone = "11988887777" };
+            var os = new OrdemServico { Equipamento = "Dell Inspiron", ProblemaRelatado = "Bateria", Cliente = cliente, CustoMaoDeObra = 150m, CustoPecas = 100m };
+            var fatura = new Faturamento
+            {
+                OrdemServico = os,
+                ValorTotal = 250m,
+                DataVencimento = DateTime.UtcNow,
+                BaseCalculoISS = 150m,
+                AliquotaISS = 0.05m,
+                ValorISS = 7.50m
+            };
+            _context.Faturamentos.Add(fatura);
+            await _context.SaveChangesAsync();
+
+            var result = await _engine.GerarXmlNfseAsync(fatura.Id);
+
+            result.Sucesso.Should().BeFalse();
+            result.StatusCode.Should().Be(400);
+            result.MensagemErro.Should().Contain("Prestador");
+            result.ConteudoBytes.Should().BeNull();
+        }
+
+        [Fact]
+        public async Task GerarXmlNfseAsync_ComDadosDoPrestador_UsaCnpjEInscricaoConfigurados()
+        {
+            var cliente = new Cliente { Nome = "Maria Santos", Cpf = "987.654.321-00", Email = "maria@email.com", Telefone = "11988887777" };
+            var os = new OrdemServico { Equipamento = "Dell Inspiron", ProblemaRelatado = "Bateria", Cliente = cliente, CustoMaoDeObra = 150m, CustoPecas = 100m };
+            var fatura = new Faturamento
+            {
+                OrdemServico = os,
+                ValorTotal = 250m,
+                DataVencimento = DateTime.UtcNow,
+                BaseCalculoISS = 150m,
+                AliquotaISS = 0.05m,
+                ValorISS = 7.50m
+            };
+            _context.Faturamentos.Add(fatura);
+            await _context.SaveChangesAsync();
+
+            var result = await _engine.GerarXmlNfseAsync(fatura.Id);
+
+            result.Sucesso.Should().BeTrue();
+            var xmlString = Encoding.UTF8.GetString(result.ConteudoBytes!);
+            xmlString.Should().Contain(CnpjPrestadorTeste);
+            xmlString.Should().Contain(InscricaoMunicipalTeste);
+            xmlString.Should().NotContain("12345678000199");
         }
 
         [Fact]
