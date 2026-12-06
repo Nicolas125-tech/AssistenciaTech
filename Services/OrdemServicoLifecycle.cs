@@ -12,6 +12,7 @@ using AssistenciaTech.DTOs;
 using AssistenciaTech.Models;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace AssistenciaTech.Services
@@ -108,33 +109,72 @@ namespace AssistenciaTech.Services
             // 2. Copia propriedades de bancada
             CopiarDadosBancada(ordemExistente, ordemAtualizada);
 
-            // 3. Validação e execução das regras de transição de status (Workflow)
-            var (canProceed, erroDominio) = await ProcessarRegrasTransicaoAsync(ordemExistente, statusAnterior, ordemAtualizada.Status);
-            if (!canProceed)
-            {
-                return OrdemServicoResult.Falha(erroDominio ?? "Transição de status inválida.");
-            }
-
-            // 4. Upload de fotos de evidência via seam IEvidenciaStorage
-            var uploadedFiles = new List<string>();
-            if (fotos != null && fotos.Count > 0)
-            {
-                uploadedFiles = await ProcessarEvidenciasUploadAsync(ordemExistente, fotos);
-            }
-
-            // 5. Persistência atômica no banco de dados (com rollback de arquivos em caso de falha)
+            // 3. Validação e execução das regras de transição de status (Workflow).
+            // A transição de status e a baixa/estorno de estoque (que salva dentro do
+            // EstoqueEngine) acontecem na mesma transação quando o provedor é relacional,
+            // para que uma falha após a dedução não deixe estoque e OS inconsistentes.
+            // O provedor InMemory não suporta transações.
+            IDbContextTransaction? transacao = null;
+            var commitFeito = false;
             try
             {
-                _context.Update(ordemExistente);
-                await _context.SaveChangesAsync();
+                if (_context.Database.IsRelational())
+                {
+                    transacao = await _context.Database.BeginTransactionAsync();
+                }
+
+                var (canProceed, erroDominio) = await ProcessarRegrasTransicaoAsync(ordemExistente, statusAnterior, ordemAtualizada.Status);
+                if (!canProceed)
+                {
+                    if (transacao != null)
+                    {
+                        await transacao.RollbackAsync();
+                    }
+                    return OrdemServicoResult.Falha(erroDominio ?? "Transição de status inválida.");
+                }
+
+                // 4. Upload de fotos de evidência via seam IEvidenciaStorage
+                var uploadedFiles = new List<string>();
+                if (fotos != null && fotos.Count > 0)
+                {
+                    uploadedFiles = await ProcessarEvidenciasUploadAsync(ordemExistente, fotos);
+                }
+
+                // 5. Persistência atômica no banco de dados (com rollback de arquivos em caso de falha)
+                try
+                {
+                    _context.Update(ordemExistente);
+                    await _context.SaveChangesAsync();
+                }
+                catch
+                {
+                    foreach (var savedFile in uploadedFiles)
+                    {
+                        await _evidenciaStorage.RemoverAsync(savedFile);
+                    }
+                    throw;
+                }
+
+                if (transacao != null)
+                {
+                    await transacao.CommitAsync();
+                    commitFeito = true;
+                }
             }
             catch
             {
-                foreach (var savedFile in uploadedFiles)
+                if (transacao != null && !commitFeito)
                 {
-                    await _evidenciaStorage.RemoverAsync(savedFile);
+                    await transacao.RollbackAsync();
                 }
                 throw;
+            }
+            finally
+            {
+                if (transacao != null)
+                {
+                    await transacao.DisposeAsync();
+                }
             }
 
             await _dashboardService.InvalidarCacheAsync();
@@ -167,14 +207,54 @@ namespace AssistenciaTech.Services
                 ordemExistente.LaudoTecnico = laudoTecnico.Trim();
             }
 
-            var (canProceed, erroDominio) = await ProcessarRegrasTransicaoAsync(ordemExistente, statusAnterior, novoStatus);
-            if (!canProceed)
+            // A transição de status e a baixa/estorno de estoque (que salva dentro do
+            // EstoqueEngine) acontecem na mesma transação quando o provedor é relacional,
+            // para que uma falha após a dedução não deixe estoque e OS inconsistentes.
+            // O provedor InMemory não suporta transações.
+            IDbContextTransaction? transacao = null;
+            var commitFeito = false;
+            try
             {
-                return OrdemServicoResult.Falha(erroDominio ?? "Transição de status inválida.");
+                if (_context.Database.IsRelational())
+                {
+                    transacao = await _context.Database.BeginTransactionAsync();
+                }
+
+                var (canProceed, erroDominio) = await ProcessarRegrasTransicaoAsync(ordemExistente, statusAnterior, novoStatus);
+                if (!canProceed)
+                {
+                    if (transacao != null)
+                    {
+                        await transacao.RollbackAsync();
+                    }
+                    return OrdemServicoResult.Falha(erroDominio ?? "Transição de status inválida.");
+                }
+
+                _context.Update(ordemExistente);
+                await _context.SaveChangesAsync();
+
+                if (transacao != null)
+                {
+                    await transacao.CommitAsync();
+                    commitFeito = true;
+                }
+            }
+            catch
+            {
+                if (transacao != null && !commitFeito)
+                {
+                    await transacao.RollbackAsync();
+                }
+                throw;
+            }
+            finally
+            {
+                if (transacao != null)
+                {
+                    await transacao.DisposeAsync();
+                }
             }
 
-            _context.Update(ordemExistente);
-            await _context.SaveChangesAsync();
             await _dashboardService.InvalidarCacheAsync();
 
             if (!OrdemServicoStateMachine.EhMesmoEstagio(statusAnterior, ordemExistente.Status) && ordemExistente.Cliente != null)

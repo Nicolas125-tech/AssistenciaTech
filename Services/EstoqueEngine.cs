@@ -162,6 +162,19 @@ namespace AssistenciaTech.Services
                 return EstoqueResult.Ok(null, "Nenhuma peça associada à Ordem de Serviço.");
             }
 
+            var itens = agrupado
+                .Select(a => (PecaId: a.PecaId, QuantidadeTotal: a.QuantidadeTotal))
+                .ToList();
+
+            // Provedor relacional (PostgreSQL em produção): a dedução é condicional em
+            // uma única operação por peça (UPDATE ... WHERE saldo >= quantidade), sem
+            // janela entre leitura e escrita. O provedor InMemory (testes) não suporta
+            // ExecuteUpdateAsync, então mantém leitura+verificação+save.
+            if (_context.Database.IsRelational())
+            {
+                return await DeduzirEstoqueRelacionalAsync(itens);
+            }
+
             var pecas = await _context.OrdemServicoPecas
                 .Where(op => op.OrdemServicoId == ordemServicoId)
                 .Select(op => op.Peca!)
@@ -195,6 +208,44 @@ namespace AssistenciaTech.Services
             return EstoqueResult.Ok(null, "Estoque deduzido com sucesso.");
         }
 
+        private async Task<EstoqueResult> DeduzirEstoqueRelacionalAsync(IReadOnlyList<(int PecaId, int QuantidadeTotal)> itens)
+        {
+            var deduzidos = new List<(int PecaId, int QuantidadeTotal)>();
+
+            foreach (var (pecaId, quantidade) in itens)
+            {
+                // UPDATE atômico e condicional: só deduz se houver saldo suficiente.
+                // Se outra dedução concorrente consumir o saldo antes, nenhuma linha é
+                // afetada e a operação falha sem deixar o estoque negativo.
+                var afetadas = await _context.Pecas
+                    .Where(p => p.Id == pecaId && p.QuantidadeEstoque >= quantidade)
+                    .ExecuteUpdateAsync(p => p.SetProperty(x => x.QuantidadeEstoque, x => x.QuantidadeEstoque - quantidade));
+
+                if (afetadas == 0)
+                {
+                    // Compensa as deduções já aplicadas nesta chamada para não deixar
+                    // baixa parcial quando outra peça não tem saldo. (No fluxo da OS, a
+                    // transação do OrdemServicoLifecycle também desfaz tudo.)
+                    foreach (var (idCompensar, qtdCompensar) in deduzidos)
+                    {
+                        await _context.Pecas
+                            .Where(p => p.Id == idCompensar)
+                            .ExecuteUpdateAsync(p => p.SetProperty(x => x.QuantidadeEstoque, x => x.QuantidadeEstoque + qtdCompensar));
+                    }
+
+                    var peca = await _context.Pecas.AsNoTracking().FirstOrDefaultAsync(p => p.Id == pecaId);
+                    var nome = peca?.Nome ?? $"ID {pecaId}";
+                    var disponivel = peca?.QuantidadeEstoque ?? 0;
+                    return EstoqueResult.Falha($"Estoque insuficiente para a peça: {nome}. Disponível: {disponivel}, Solicitado: {quantidade}");
+                }
+
+                deduzidos.Add((pecaId, quantidade));
+            }
+
+            await InvalidateCacheAsync();
+            return EstoqueResult.Ok(null, "Estoque deduzido com sucesso.");
+        }
+
         public async Task<EstoqueResult> RestaurarEstoqueAsync(int ordemServicoId)
         {
             var agrupado = await _context.OrdemServicoPecas
@@ -206,6 +257,22 @@ namespace AssistenciaTech.Services
             if (!agrupado.Any())
             {
                 return EstoqueResult.Ok(null, "Nenhuma peça associada à Ordem de Serviço.");
+            }
+
+            // Provedor relacional: o estorno é um único UPDATE por peça (soma atômica),
+            // sem leitura prévia do saldo. O provedor InMemory não suporta
+            // ExecuteUpdateAsync, então mantém leitura+save.
+            if (_context.Database.IsRelational())
+            {
+                foreach (var item in agrupado)
+                {
+                    await _context.Pecas
+                        .Where(p => p.Id == item.PecaId)
+                        .ExecuteUpdateAsync(p => p.SetProperty(x => x.QuantidadeEstoque, x => x.QuantidadeEstoque + item.QuantidadeTotal));
+                }
+
+                await InvalidateCacheAsync();
+                return EstoqueResult.Ok(null, "Estoque restaurado com sucesso.");
             }
 
             var pecas = await _context.OrdemServicoPecas
